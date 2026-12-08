@@ -37,8 +37,8 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto"
                       Visibility="{Binding HasSelectedGame, Converter={StaticResource BoolVisConverter}}">
             <StackPanel x:Name="DetailContent" Margin="20">
-                <!-- Cover art with glow effect -->
-                <Border Width="210" Height="300" CornerRadius="6"
+                <!-- Cover art with glow effect (1:1 square matching PS2 Launcher covers) -->
+                <Border x:Name="CoverArtFrame" Width="220" Height="220" CornerRadius="6"
                         HorizontalAlignment="Center" Margin="0,10,0,20">
                     <Border.Effect>
                         <DropShadowEffect Color="{DynamicResource HighlightColor}" Opacity="0.4" BlurRadius="24"
@@ -51,9 +51,9 @@
                                        FontSize="13"/>
                             <Image x:Name="CoverArtImage"
                                    Source="{Binding SelectedGame.CoverImage}"
-                                   Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                   Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
                                 <Image.Clip>
-                                    <RectangleGeometry Rect="0,0,210,300" RadiusX="6" RadiusY="6"/>
+                                    <RectangleGeometry Rect="0,0,220,220" RadiusX="6" RadiusY="6"/>
                                 </Image.Clip>
                             </Image>
                         </Grid>
@@ -107,12 +107,16 @@
                 </Border>
 
                 <!-- Action buttons -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
-                    <Button Content="Download Art" Command="{Binding DownloadArtCommand}" Margin="4"/>
+                <WrapPanel HorizontalAlignment="Center" Margin="0,16,0,0">
+                    <Button Content="PS2L Art (ARTL)" Command="{Binding DownloadPs2LauncherArtCommand}" Margin="4"
+                            ToolTip="Download PS2 Launcher cover (ARTL/) and logo (LOGO/) from ps2api.appdadz.com"/>
+                    <Button Content="OPL Art" Command="{Binding DownloadArtCommand}" Margin="4"
+                            Background="{DynamicResource SurfaceBrush}"
+                            ToolTip="Download classic OPL cover into ART/"/>
                     <Button Content="Rename" Command="{Binding RenameGameCommand}" Margin="4"/>
                     <Button Content="Delete" Command="{Binding DeleteGameCommand}" Margin="4"
                             Background="{DynamicResource DangerBrush}"/>
-                </StackPanel>
+                </WrapPanel>
             </StackPanel>
         </ScrollViewer>
     </Grid>

@@ -14,6 +14,7 @@ public class GameEntryViewModel : ViewModelBase
     public GameEntryViewModel(GameEntry model, string? coverPath = null)
     {
         _model = model;
+        _coverPath = coverPath;
         if (coverPath != null)
             SetCoverFromPath(coverPath);
     }

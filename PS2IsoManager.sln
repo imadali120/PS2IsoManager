@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PS2IsoManager", "PS2IsoManager\PS2IsoManager.csproj", "{0B72D7EC-F18B-4E57-B016-2E84A5B6FB05}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PS2IsoManager.Tests", "PS2IsoManager.Tests\PS2IsoManager.Tests.csproj", "{E4ABE3CA-BAB2-4AEF-B621-38843CF8A6E2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +20,9 @@ Global
 		{0B72D7EC-F18B-4E57-B016-2E84A5B6FB05}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0B72D7EC-F18B-4E57-B016-2E84A5B6FB05}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0B72D7EC-F18B-4E57-B016-2E84A5B6FB05}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E4ABE3CA-BAB2-4AEF-B621-38843CF8A6E2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E4ABE3CA-BAB2-4AEF-B621-38843CF8A6E2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E4ABE3CA-BAB2-4AEF-B621-38843CF8A6E2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E4ABE3CA-BAB2-4AEF-B621-38843CF8A6E2}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

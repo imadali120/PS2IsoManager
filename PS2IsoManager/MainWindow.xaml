@@ -5,7 +5,7 @@
         xmlns:views="clr-namespace:PS2IsoManager.Views"
         xmlns:converters="clr-namespace:PS2IsoManager.Converters"
         Title="PS2 ISO Manager"
-        Icon="app-icon.ico"
+        Icon="pack://application:,,,/PS2IsoManager;component/app-icon.ico"
         Width="1100" Height="700"
         MinWidth="800" MinHeight="500"
         WindowStartupLocation="CenterScreen"
@@ -39,6 +39,7 @@
                 <RowDefinition Height="40"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="28"/>
             </Grid.RowDefinitions>
 
@@ -62,6 +63,22 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,4,0">
+                        <!-- Live UDPFS LAN server pill (click to toggle telemetry monitor) -->
+                        <Border Background="#1E6F3B" CornerRadius="10" Padding="10,3" Margin="0,0,10,0"
+                                VerticalAlignment="Center" Cursor="Hand"
+                                Visibility="{Binding IsUdpfsServerRunning, Converter={StaticResource BoolVisConverter}}"
+                                ToolTip="{Binding UdpfsTooltip}">
+                            <Border.InputBindings>
+                                <MouseBinding MouseAction="LeftClick" Command="{Binding ToggleUdpfsMonitorCommand}"/>
+                            </Border.InputBindings>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="7" Height="7" Fill="#56F08A" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding UdpfsStatusBadge}" Foreground="#FFFFFF"
+                                           FontSize="11" FontWeight="SemiBold" FontFamily="Consolas"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+
                         <Button Content="&#xE921;" Click="MinimizeButton_Click"
                                 Style="{DynamicResource ChromeButton}" ToolTip="Minimize"/>
                         <Button x:Name="MaxButton" Content="&#xE922;" Click="MaximizeButton_Click"
@@ -75,23 +92,43 @@
             <!-- Toolbar -->
             <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" Padding="8,6"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Select Folder" Command="{Binding SelectFolderCommand}"
-                            Margin="0,0,6,0" ToolTip="Select USB drive or OPL folder"/>
+                            Margin="0,2,6,2" ToolTip="Select USB drive or OPL folder"/>
                     <Button Content="Add Game (Ctrl+A)" Command="{Binding AddGameCommand}"
-                            Margin="0,0,6,0" ToolTip="Add a PS2 ISO"/>
+                            Margin="0,2,6,2" ToolTip="Add a PS2 ISO"/>
                     <Button Content="Refresh (F5)" Command="{Binding RefreshCommand}"
-                            Margin="0,0,6,0"/>
+                            Margin="0,2,6,2"/>
 
-                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
+                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="4,4"/>
 
-                    <Button Content="Download All Art" Command="{Binding DownloadAllArtCommand}"
-                            Margin="6,0,0,0"/>
+                    <!-- Integrated LAN-only UDPFS Server toggle + live telemetry monitor toggle -->
+                    <Button Command="{Binding ToggleUdpfsServerCommand}"
+                            Margin="4,2,4,2" ToolTip="{Binding UdpfsTooltip}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center"
+                                     Fill="#56F08A"
+                                     Visibility="{Binding IsUdpfsServerRunning, Converter={StaticResource BoolVisConverter}}"/>
+                            <TextBlock Text="{Binding UdpfsButtonText}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Content="{Binding UdpfsMonitorButtonText}"
+                            Command="{Binding ToggleUdpfsMonitorCommand}"
+                            Margin="0,2,6,2" Background="{DynamicResource SurfaceBrush}"
+                            ToolTip="Show or hide live UDPFS read/write speed &amp; telemetry monitor"/>
 
-                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
+                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="4,4"/>
+
+                    <Button Content="Download PS2L Art (ARTL)" Command="{Binding DownloadAllPs2LauncherArtCommand}"
+                            Margin="4,2,6,2" ToolTip="Download PS2 Launcher covers (ARTL/) and logos (LOGO/) from ps2api.appdadz.com"/>
+                    <Button Content="Download OPL Art" Command="{Binding DownloadAllArtCommand}"
+                            Margin="0,2,4,2" Background="{DynamicResource SurfaceBrush}"
+                            ToolTip="Download classic OPL covers into ART/"/>
+
+                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="4,4"/>
 
                     <!-- Theme picker -->
-                    <Button x:Name="ThemeButton" Content="Theme" Margin="6,0,0,0"
+                    <Button x:Name="ThemeButton" Content="Theme" Margin="4,2,0,2"
                             Background="{DynamicResource SurfaceBrush}"
                             Click="ThemeButton_Click">
                         <Button.ContextMenu>
@@ -104,13 +141,13 @@
                         </Button.ContextMenu>
                     </Button>
 
-                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="10,4" Margin="12,0,0,0"
+                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="10,4" Margin="10,2,0,2"
                             VerticalAlignment="Center"
                             Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}}">
                         <TextBlock Text="{Binding UsbPath}" Foreground="{DynamicResource AccentTextBrush}" FontSize="12"
-                                   FontFamily="Consolas" MaxWidth="500" TextTrimming="CharacterEllipsis"/>
+                                   FontFamily="Consolas" MaxWidth="420" TextTrimming="CharacterEllipsis"/>
                     </Border>
-                </StackPanel>
+                </WrapPanel>
             </Border>
 
             <!-- Main Content -->
@@ -129,8 +166,12 @@
                 <views:GameDetailView Grid.Column="2" DataContext="{Binding}"/>
             </Grid>
 
+            <!-- Collapsible Live UDPFS Read/Write Telemetry Panel -->
+            <views:UdpfsMonitorPanel Grid.Row="3" DataContext="{Binding}"
+                                     Visibility="{Binding IsUdpfsMonitorVisible, Converter={StaticResource BoolVisConverter}}"/>
+
             <!-- Status Bar -->
-            <Border Grid.Row="3" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,8,8"
+            <Border Grid.Row="4" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,8,8"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                 <Grid Margin="12,0">
                     <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center"

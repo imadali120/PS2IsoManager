@@ -13,4 +13,8 @@
     <Resource Include="app-icon.ico"/>
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="PS2IsoManager.Tests" />
+  </ItemGroup>
+
 </Project>

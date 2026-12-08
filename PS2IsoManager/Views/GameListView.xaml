@@ -24,18 +24,18 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Cover art thumbnail -->
-                    <Border Grid.Column="0" Width="40" Height="52" CornerRadius="3"
+                    <!-- Cover art thumbnail (1:1 square matching PS2 Launcher covers) -->
+                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="4"
                             Background="{DynamicResource AccentBrush}" Margin="0,0,10,0" ClipToBounds="True">
                         <Grid>
                             <!-- Placeholder icon when no cover -->
                             <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets"
                                        FontSize="18" Foreground="{DynamicResource AccentDimBrush}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Image Source="{Binding CoverImage}" Stretch="UniformToFill"
+                            <Image Source="{Binding CoverImage}" Stretch="Uniform"
                                    RenderOptions.BitmapScalingMode="HighQuality">
                                 <Image.Clip>
-                                    <RectangleGeometry Rect="0,0,40,52" RadiusX="3" RadiusY="3"/>
+                                    <RectangleGeometry Rect="0,0,48,48" RadiusX="4" RadiusY="4"/>
                                 </Image.Clip>
                             </Image>
                         </Grid>

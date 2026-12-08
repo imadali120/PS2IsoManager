@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using PS2IsoManager.Models;
 using PS2IsoManager.Services;
@@ -10,20 +13,53 @@ using PS2IsoManager.Views;
 
 namespace PS2IsoManager.ViewModels;
 
-public class MainViewModel : ViewModelBase
+public class MainViewModel : ViewModelBase, IDisposable
 {
     private const long Fat32MaxFileSize = 4_294_967_295; // 4 GiB - 1
     private static readonly Regex IsoFileNameRegex = new(@"^([A-Z]{4}[_-]\d{3}\.\d{2})\.(.+)\.iso$", RegexOptions.IgnoreCase);
+    private static readonly Brush LedLiveBrush = CreateFrozenBrush(0x22, 0xC5, 0x5E);
+    private static readonly Brush LedListeningBrush = CreateFrozenBrush(0x38, 0xBD, 0xF8);
+    private static readonly Brush LedWarnBrush = CreateFrozenBrush(0xF5, 0x9E, 0x0B);
+    private static readonly Brush LedErrorBrush = CreateFrozenBrush(0xEF, 0x44, 0x44);
+    private static readonly Brush LedOfflineBrush = CreateFrozenBrush(0x64, 0x74, 0x8B);
 
+    private readonly UdpfsServerService _udpfsServer = new();
+    private readonly UdpfsTelemetryTracker _telemetryTracker = new();
+    private readonly DispatcherTimer? _telemetryTimer;
     private string _usbPath = string.Empty;
     private GameEntryViewModel? _selectedGame;
     private string _statusText = "Ready";
     private bool _isBusy;
+    private bool _disposed;
+    private bool _isUdpfsMonitorVisible;
+    private UdpfsTelemetrySample _latestTelemetry = new(
+        0, 0, 0, 0, 0, 0, 0, 0,
+        UdpfsTelemetryTracker.SelectChartCeiling(0),
+        new double[UdpfsTelemetryTracker.HistoryCapacity],
+        new double[UdpfsTelemetryTracker.HistoryCapacity]);
+    private UdpfsRawTelemetrySnapshot _latestRawSnapshot;
+
+    private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     public MainViewModel()
     {
         Games = new ObservableCollection<GameEntryViewModel>();
         Games.CollectionChanged += (_, _) => RefreshStats();
+        _udpfsServer.StatusChanged += OnUdpfsStatusChanged;
+
+        if (Application.Current?.Dispatcher != null)
+        {
+            _telemetryTimer = new DispatcherTimer(DispatcherPriority.Normal, Application.Current.Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(250)
+            };
+            _telemetryTimer.Tick += (_, _) => PollUdpfsTelemetry();
+        }
 
         SelectFolderCommand = new RelayCommand(SelectFolder);
         AddGameCommand = new RelayCommand(AddGame, () => !IsBusy && !string.IsNullOrEmpty(UsbPath));
@@ -31,7 +67,12 @@ public class MainViewModel : ViewModelBase
         RenameGameCommand = new RelayCommand(RenameGame, () => !IsBusy && SelectedGame != null);
         DownloadArtCommand = new RelayCommand(DownloadArt, () => !IsBusy && SelectedGame != null);
         DownloadAllArtCommand = new RelayCommand(DownloadAllArt, () => !IsBusy && Games.Count > 0);
+        DownloadPs2LauncherArtCommand = new RelayCommand(DownloadPs2LauncherArt, () => !IsBusy && SelectedGame != null);
+        DownloadAllPs2LauncherArtCommand = new RelayCommand(DownloadAllPs2LauncherArt, () => !IsBusy && Games.Count > 0);
         RefreshCommand = new RelayCommand(Refresh, () => !IsBusy && !string.IsNullOrEmpty(UsbPath));
+        ToggleUdpfsServerCommand = new RelayCommand(ToggleUdpfsServer, () => !string.IsNullOrEmpty(UsbPath) || IsUdpfsServerRunning);
+        ToggleUdpfsMonitorCommand = new RelayCommand(() => IsUdpfsMonitorVisible = !IsUdpfsMonitorVisible);
+        ResetUdpfsTelemetryCommand = new RelayCommand(ResetUdpfsTelemetry);
 
         // Try to restore last path
         string? lastPath = LoadLastPath();
@@ -106,7 +147,333 @@ public class MainViewModel : ViewModelBase
     public ICommand RenameGameCommand { get; }
     public ICommand DownloadArtCommand { get; }
     public ICommand DownloadAllArtCommand { get; }
+    public ICommand DownloadPs2LauncherArtCommand { get; }
+    public ICommand DownloadAllPs2LauncherArtCommand { get; }
     public ICommand RefreshCommand { get; }
+    public ICommand ToggleUdpfsServerCommand { get; }
+    public ICommand ToggleUdpfsMonitorCommand { get; }
+    public ICommand ResetUdpfsTelemetryCommand { get; }
+
+    public bool IsUdpfsServerRunning => _udpfsServer.IsRunning;
+    public string UdpfsButtonText => _udpfsServer.IsRunning ? "Stop UDPFS Server" : "Start UDPFS Server";
+    public string UdpfsMonitorButtonText => IsUdpfsMonitorVisible ? "Hide Monitor" : "Monitor";
+    public string UdpfsStatusBadge => _udpfsServer.StatusSummary;
+
+    public bool IsUdpfsMonitorVisible
+    {
+        get => _isUdpfsMonitorVisible;
+        set
+        {
+            if (SetProperty(ref _isUdpfsMonitorVisible, value))
+            {
+                OnPropertyChanged(nameof(UdpfsMonitorButtonText));
+                if (value)
+                    PollUdpfsTelemetry();
+            }
+        }
+    }
+
+    public Brush UdpfsStateLedBrush => !_latestRawSnapshot.IsRunning
+        ? LedOfflineBrush
+        : (string.IsNullOrEmpty(_latestRawSnapshot.ConnectedClientIp) ? LedListeningBrush : LedLiveBrush);
+
+    public string UdpfsConnectionStateText => !_latestRawSnapshot.IsRunning
+        ? "OFFLINE"
+        : (string.IsNullOrEmpty(_latestRawSnapshot.ConnectedClientIp) ? "LISTENING" : "LIVE");
+
+    public string UdpfsEndpointText
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning)
+                return $"Port {UdpfsProtocol.UdpfsPort} (Stopped)";
+
+            string pc = $"{_latestRawSnapshot.PrimaryLanIp}:{_latestRawSnapshot.Port}";
+            return string.IsNullOrEmpty(_latestRawSnapshot.ConnectedClientIp)
+                ? $"PC {pc}  \u2194  Waiting for PS2..."
+                : $"PC {pc}  \u2194  PS2 {_latestRawSnapshot.ConnectedClientIp}";
+        }
+    }
+
+    public string UdpfsActiveFileText =>
+        !_latestRawSnapshot.IsRunning
+            ? "Server stopped"
+            : (string.IsNullOrWhiteSpace(_latestRawSnapshot.ActiveFilePath) ? "Idle" : _latestRawSnapshot.ActiveFilePath);
+
+    public string UdpfsHandlesText =>
+        _latestRawSnapshot.ActiveHandleCount == 1
+            ? "1 handle"
+            : $"{_latestRawSnapshot.ActiveHandleCount} handles";
+
+    public string UdpfsLinkHealthText
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning)
+                return "LINK: --";
+            long retx = _telemetryTracker.GetSessionRetransmits(_latestRawSnapshot);
+            if (retx == 0)
+                return "LINK: CLEAN";
+            long nacks = _telemetryTracker.GetSessionNacks(_latestRawSnapshot);
+            long tos = _telemetryTracker.GetSessionTimeouts(_latestRawSnapshot);
+            return $"RETX: {retx} ({nacks}N/{tos}T)";
+        }
+    }
+
+    public Brush UdpfsLinkHealthBrush
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning)
+                return LedOfflineBrush;
+            long tos = _telemetryTracker.GetSessionTimeouts(_latestRawSnapshot);
+            if (tos > 0)
+                return LedErrorBrush;
+            long retx = _telemetryTracker.GetSessionRetransmits(_latestRawSnapshot);
+            return retx > 0 ? LedWarnBrush : LedLiveBrush;
+        }
+    }
+
+    public string UdpfsLinkHealthTooltip
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning)
+                return "UDPFS server offline.";
+            long retx = _telemetryTracker.GetSessionRetransmits(_latestRawSnapshot);
+            long nacks = _telemetryTracker.GetSessionNacks(_latestRawSnapshot);
+            long tos = _telemetryTracker.GetSessionTimeouts(_latestRawSnapshot);
+            long hits = _telemetryTracker.GetSessionCacheHits(_latestRawSnapshot);
+            long misses = _telemetryTracker.GetSessionCacheMisses(_latestRawSnapshot);
+            double? hitPct = _telemetryTracker.GetSessionCacheHitPercent(_latestRawSnapshot);
+            double maxDiskMs = _latestRawSnapshot.MaxDiskReadMicroseconds / 1000.0;
+            string cacheLine = hitPct.HasValue
+                ? $"RAM Read-Ahead Cache: {hitPct.Value:F1}% ({hits} hits / {misses} misses)  |  Disk Miss Max: {maxDiskMs:F1} ms"
+                : "RAM Read-Ahead Cache: 32 MiB ready (no ISO block reads yet)";
+            return $"Session Packet Health\n" +
+                   $"Retransmits: {retx}  |  NACKs: {nacks}  |  Timeouts: {tos}\n" +
+                   $"Adaptive Pacing: {_latestRawSnapshot.PacingMicroseconds} \u00B5s/pkt  |  Chunk: {UdpfsProtocol.DmaChunkSize} B  |  Window: {UdpfsProtocol.SendWindow}\n" +
+                   cacheLine;
+        }
+    }
+
+    public string UdpfsCacheStatusText
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning)
+                return "CACHE: --";
+            double? hitPct = _telemetryTracker.GetSessionCacheHitPercent(_latestRawSnapshot);
+            if (!hitPct.HasValue)
+                return "CACHE: READY";
+            double maxDiskMs = _latestRawSnapshot.MaxDiskReadMicroseconds / 1000.0;
+            return $"CACHE: {hitPct.Value:F0}% ({maxDiskMs:F1}ms)";
+        }
+    }
+
+    public string UdpfsCacheStatusTooltip
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning)
+                return "UDPFS server offline.";
+            long hits = _telemetryTracker.GetSessionCacheHits(_latestRawSnapshot);
+            long misses = _telemetryTracker.GetSessionCacheMisses(_latestRawSnapshot);
+            double? hitPct = _telemetryTracker.GetSessionCacheHitPercent(_latestRawSnapshot);
+            double maxDiskMs = _latestRawSnapshot.MaxDiskReadMicroseconds / 1000.0;
+            return hitPct.HasValue
+                ? $"32 MiB Multi-Stream RAM Read-Ahead Cache\nHit Rate: {hitPct.Value:F1}% ({hits} hits / {misses} misses)\nWorst Foreground Disk Miss: {maxDiskMs:F2} ms"
+                : "32 MiB Multi-Stream RAM Read-Ahead Cache\nWaiting for read-only ISO block reads.";
+        }
+    }
+
+    public string UdpfsUptimeText
+    {
+        get
+        {
+            if (!_latestRawSnapshot.IsRunning || _latestRawSnapshot.StartedAtUtc == null)
+                return "00:00:00";
+            TimeSpan elapsed = DateTime.UtcNow - _latestRawSnapshot.StartedAtUtc.Value;
+            if (elapsed < TimeSpan.Zero)
+                elapsed = TimeSpan.Zero;
+            return elapsed.ToString(@"hh\:mm\:ss");
+        }
+    }
+
+    public string UdpfsReadRateText => UdpfsTelemetryTracker.FormatRate(_latestTelemetry.ReadBytesPerSec);
+    public string UdpfsReadPeakText => UdpfsTelemetryTracker.FormatRate(_latestTelemetry.PeakReadBytesPerSec);
+    public string UdpfsReadTotalText => UdpfsTelemetryTracker.FormatBytes(_latestTelemetry.SessionBytesRead);
+    public string UdpfsReadIopsText => $"{Math.Round(_latestTelemetry.ReadOpsPerSec):F0} ops/s";
+
+    public string UdpfsWriteRateText => UdpfsTelemetryTracker.FormatRate(_latestTelemetry.WriteBytesPerSec);
+    public string UdpfsWritePeakText => UdpfsTelemetryTracker.FormatRate(_latestTelemetry.PeakWriteBytesPerSec);
+    public string UdpfsWriteTotalText => UdpfsTelemetryTracker.FormatBytes(_latestTelemetry.SessionBytesWritten);
+    public string UdpfsWriteIopsText => $"{Math.Round(_latestTelemetry.WriteOpsPerSec):F0} ops/s";
+
+    public double[] UdpfsReadHistory => _latestTelemetry.ReadHistory;
+    public double[] UdpfsWriteHistory => _latestTelemetry.WriteHistory;
+    public double UdpfsChartMaxBytesPerSec => _latestTelemetry.ChartMaxBytesPerSec;
+    public string UdpfsTooltip
+    {
+        get
+        {
+            if (!_udpfsServer.IsRunning)
+            {
+                return $"Start LAN-only UDPFS server on UDP port {UdpfsProtocol.UdpfsPort} (read/write, auto-discovered by PS2 Launcher with no credentials).";
+            }
+
+            string ps2Line = string.IsNullOrEmpty(_udpfsServer.ConnectedClientIp)
+                ? "PS2 Client: Waiting for discovery..."
+                : $"PS2 Client: {_udpfsServer.ConnectedClientIp}";
+            double servedMiB = _udpfsServer.BytesServed / (1024.0 * 1024.0);
+            return $"UDPFS Server Running (LAN-only, Read/Write)\n" +
+                   $"Address: {_udpfsServer.PrimaryLanIp}:{_udpfsServer.Port}\n" +
+                   $"Folder: {_udpfsServer.RootFolder}\n" +
+                   $"{ps2Line}\n" +
+                   $"Open Handles: {_udpfsServer.ActiveHandleCount}  |  Served: {servedMiB:F1} MiB";
+        }
+    }
+
+    private void ToggleUdpfsServer()
+    {
+        if (_udpfsServer.IsRunning)
+        {
+            _udpfsServer.Stop();
+            _telemetryTimer?.Stop();
+            PollUdpfsTelemetry();
+            StatusText = "UDPFS LAN server stopped.";
+            NotifyUdpfsProperties();
+            return;
+        }
+
+        StartUdpfsForCurrentFolder(showErrorDialog: true);
+    }
+
+    private void StartUdpfsForCurrentFolder(bool showErrorDialog)
+    {
+        if (string.IsNullOrEmpty(UsbPath) || !Directory.Exists(UsbPath))
+        {
+            StatusText = "Select a games folder before starting the UDPFS server.";
+            return;
+        }
+
+        try
+        {
+            _udpfsServer.Start(UsbPath, UdpfsProtocol.UdpfsPort);
+            _telemetryTracker.Reset();
+            IsUdpfsMonitorVisible = true;
+            PollUdpfsTelemetry();
+            _telemetryTimer?.Start();
+            StatusText = $"UDPFS LAN server active on {_udpfsServer.PrimaryLanIp}:{_udpfsServer.Port} (sharing {UsbPath})";
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        {
+            StatusText = $"UDP port {UdpfsProtocol.UdpfsPort} is already in use by another program.";
+            if (showErrorDialog)
+            {
+                MessageBox.Show(
+                    $"Could not open UDP port {UdpfsProtocol.UdpfsPort} because another UDPFS server (such as udpfsd, PS2-Servers, or another PS2 ISO Manager window) is already using it.\n\nClose the other server and try again.",
+                    "UDPFS Port In Use",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Failed to start UDPFS server: {ex.Message}";
+            if (showErrorDialog)
+            {
+                MessageBox.Show($"Could not start UDPFS LAN server:\n{ex.Message}", "UDPFS Server Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        finally
+        {
+            NotifyUdpfsProperties();
+        }
+    }
+
+    private void OnUdpfsStatusChanged()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(NotifyUdpfsProperties);
+            return;
+        }
+        NotifyUdpfsProperties();
+    }
+
+    private void ResetUdpfsTelemetry()
+    {
+        _udpfsServer.ResetReadAheadStats();
+        var raw = _udpfsServer.GetTelemetrySnapshot();
+        _telemetryTracker.Reset(
+            raw.BytesRead,
+            raw.BytesWritten,
+            raw.ReadOps,
+            raw.WriteOps,
+            currentRetransmits: raw.Retransmits,
+            currentNacks: raw.NacksReceived,
+            currentTimeouts: raw.Timeouts,
+            currentCacheHits: raw.CacheHits,
+            currentCacheMisses: raw.CacheMisses);
+        PollUdpfsTelemetry();
+    }
+
+    private void RefreshUdpfsRawMetadata()
+    {
+        _latestRawSnapshot = _udpfsServer.GetTelemetrySnapshot();
+        OnPropertyChanged(nameof(UdpfsStateLedBrush));
+        OnPropertyChanged(nameof(UdpfsConnectionStateText));
+        OnPropertyChanged(nameof(UdpfsEndpointText));
+        OnPropertyChanged(nameof(UdpfsActiveFileText));
+        OnPropertyChanged(nameof(UdpfsHandlesText));
+        OnPropertyChanged(nameof(UdpfsLinkHealthText));
+        OnPropertyChanged(nameof(UdpfsLinkHealthBrush));
+        OnPropertyChanged(nameof(UdpfsLinkHealthTooltip));
+        OnPropertyChanged(nameof(UdpfsCacheStatusText));
+        OnPropertyChanged(nameof(UdpfsCacheStatusTooltip));
+        OnPropertyChanged(nameof(UdpfsUptimeText));
+    }
+
+    private void PollUdpfsTelemetry()
+    {
+        RefreshUdpfsRawMetadata();
+        _latestTelemetry = _telemetryTracker.Sample(_latestRawSnapshot);
+
+        OnPropertyChanged(nameof(UdpfsReadRateText));
+        OnPropertyChanged(nameof(UdpfsReadPeakText));
+        OnPropertyChanged(nameof(UdpfsReadTotalText));
+        OnPropertyChanged(nameof(UdpfsReadIopsText));
+        OnPropertyChanged(nameof(UdpfsWriteRateText));
+        OnPropertyChanged(nameof(UdpfsWritePeakText));
+        OnPropertyChanged(nameof(UdpfsWriteTotalText));
+        OnPropertyChanged(nameof(UdpfsWriteIopsText));
+        OnPropertyChanged(nameof(UdpfsReadHistory));
+        OnPropertyChanged(nameof(UdpfsWriteHistory));
+        OnPropertyChanged(nameof(UdpfsChartMaxBytesPerSec));
+    }
+
+    private void NotifyUdpfsProperties()
+    {
+        OnPropertyChanged(nameof(IsUdpfsServerRunning));
+        OnPropertyChanged(nameof(UdpfsButtonText));
+        OnPropertyChanged(nameof(UdpfsStatusBadge));
+        OnPropertyChanged(nameof(UdpfsTooltip));
+        RefreshUdpfsRawMetadata();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _telemetryTimer?.Stop();
+        _udpfsServer.StatusChanged -= OnUdpfsStatusChanged;
+        _udpfsServer.Dispose();
+    }
 
     private void SelectFolder()
     {
@@ -116,13 +483,16 @@ public class MainViewModel : ViewModelBase
         };
         if (dlg.ShowDialog() == true)
         {
+            bool wasRunning = _udpfsServer.IsRunning;
             UsbPath = dlg.FolderName;
             SaveLastPath(UsbPath);
             LoadGames();
+            if (wasRunning)
+                StartUdpfsForCurrentFolder(showErrorDialog: true);
         }
     }
 
-    private void LoadGames()
+    internal void LoadGames()
     {
         Games.Clear();
         SelectedGame = null;
@@ -440,9 +810,11 @@ public class MainViewModel : ViewModelBase
 
             if (SelectedGame.IsDirectIso)
             {
-                // Rename the ISO file
-                string newFileName = $"{SelectedGame.GameId}.{newName}.iso";
-                IsoSplitterService.RenameIso(UsbPath, SelectedGame.IsoFileName!, newFileName, SelectedGame.Media);
+                // Rename the ISO file and keep DVD/games.bin or CD/games.bin cache in sync
+                string oldFileName = SelectedGame.IsoFileName!;
+                string newFileName = IsoSplitterService.BuildIsoFileName(SelectedGame.GameId, newName);
+                IsoSplitterService.RenameIso(UsbPath, oldFileName, newFileName, SelectedGame.Media);
+                GamesCacheService.RenameEntry(UsbPath, SelectedGame.Media, SelectedGame.GameId, oldFileName, newName, newFileName);
                 SelectedGame.IsoFileName = newFileName;
             }
             else
@@ -474,26 +846,25 @@ public class MainViewModel : ViewModelBase
 
         var game = SelectedGame;
         IsBusy = true;
-        StatusText = $"Downloading cover art for {game.GameId}...";
+        StatusText = $"Downloading OPL cover art for {game.GameId}...";
 
         try
         {
             var statusProgress = new Progress<string>(s => StatusText = s);
-            string? path = await CoverArtService.DownloadCoverAsync(game.GameId, UsbPath, statusProgress);
+            string? path = await CoverArtService.DownloadOplCoverAsync(game.GameId, UsbPath, statusProgress);
             if (path != null)
             {
                 game.CoverPath = path;
-                // Binding is directly on GameEntryViewModel.CoverPath so PropertyChanged propagates automatically
-                StatusText = $"Cover art downloaded for {game.GameId}";
+                StatusText = $"OPL cover art downloaded for {game.GameId} (ART/)";
             }
             else
             {
-                StatusText = $"No cover art found for {game.GameId}";
+                StatusText = $"No OPL cover art found for {game.GameId}";
             }
         }
         catch (Exception ex)
         {
-            StatusText = $"Error downloading art: {ex.Message}";
+            StatusText = $"Error downloading OPL art: {ex.Message}";
         }
         finally
         {
@@ -511,29 +882,107 @@ public class MainViewModel : ViewModelBase
         for (int i = 0; i < Games.Count; i++)
         {
             var game = Games[i];
-            if (!string.IsNullOrEmpty(game.CoverPath))
+            if (CoverArtService.FindExistingCoverInFolder(game.GameId, UsbPath, CoverArtService.OplArtFolder) != null)
             {
                 skipped++;
                 continue;
             }
 
-            StatusText = $"Downloading art ({i + 1}/{total}): {game.GameId}...";
+            StatusText = $"Downloading OPL art ({i + 1}/{total}): {game.GameId}...";
             try
             {
-                string? path = await CoverArtService.DownloadCoverAsync(game.GameId, UsbPath);
+                string? path = await CoverArtService.DownloadOplCoverAsync(game.GameId, UsbPath);
                 if (path != null)
                 {
-                    game.CoverPath = path;
+                    if (string.IsNullOrEmpty(game.CoverPath))
+                        game.CoverPath = path;
                     downloaded++;
-
-                    // Direct binding on CoverPath propagates automatically
                 }
             }
             catch { /* skip failures */ }
         }
 
         IsBusy = false;
-        StatusText = $"Downloaded {downloaded} cover(s), {skipped} already had art, {total - downloaded - skipped} not found";
+        StatusText = $"OPL Art: downloaded {downloaded}, {skipped} already in ART/, {total - downloaded - skipped} not found";
+    }
+
+    private async void DownloadPs2LauncherArt()
+    {
+        if (SelectedGame == null) return;
+
+        var game = SelectedGame;
+        IsBusy = true;
+        StatusText = $"Downloading PS2 Launcher art for {game.GameId}...";
+
+        try
+        {
+            var statusProgress = new Progress<string>(s => StatusText = s);
+            var assets = await CoverArtService.DownloadPs2LauncherAssetsAsync(game.GameId, UsbPath, downloadLogo: true, status: statusProgress);
+            if (assets.CoverPath != null)
+            {
+                game.CoverPath = assets.CoverPath;
+                StatusText = assets.LogoPath != null
+                    ? $"PS2L cover (ARTL/) and logo (LOGO/) downloaded for {game.GameId}"
+                    : $"PS2L cover (ARTL/) downloaded for {game.GameId}";
+            }
+            else if (assets.LogoPath != null)
+            {
+                StatusText = $"PS2L logo (LOGO/) downloaded for {game.GameId}; cover not found";
+            }
+            else
+            {
+                StatusText = $"No PS2 Launcher art found for {game.GameId}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Error downloading PS2L art: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async void DownloadAllPs2LauncherArt()
+    {
+        IsBusy = true;
+        int coversDownloaded = 0;
+        int logosDownloaded = 0;
+        int skipped = 0;
+        int total = Games.Count;
+
+        for (int i = 0; i < Games.Count; i++)
+        {
+            var game = Games[i];
+            bool hadCover = CoverArtService.FindExistingCoverInFolder(game.GameId, UsbPath, CoverArtService.Ps2LauncherArtFolder) != null;
+            bool hadLogo = CoverArtService.FindExistingLogo(game.GameId, UsbPath) != null;
+            if (hadCover && hadLogo)
+            {
+                skipped++;
+                continue;
+            }
+
+            StatusText = $"Downloading PS2L art ({i + 1}/{total}): {game.GameId}...";
+            try
+            {
+                var assets = await CoverArtService.DownloadPs2LauncherAssetsAsync(game.GameId, UsbPath, downloadLogo: true);
+                if (assets.CoverPath != null)
+                {
+                    game.CoverPath = assets.CoverPath;
+                    if (!hadCover)
+                        coversDownloaded++;
+                }
+                if (assets.LogoPath != null && !hadLogo)
+                {
+                    logosDownloaded++;
+                }
+            }
+            catch { /* skip failures */ }
+        }
+
+        IsBusy = false;
+        StatusText = $"PS2L Art: {coversDownloaded} cover(s) in ARTL/, {logosDownloaded} logo(s) in LOGO/, {skipped} already complete";
     }
 
     private void Refresh()

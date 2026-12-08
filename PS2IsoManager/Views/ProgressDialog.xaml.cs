@@ -35,12 +35,15 @@ public partial class ProgressDialog : Window
         CancelButton.Content = "Cancelling...";
     }
 
-    public void CloseDialog()
+    public void CloseDialog(bool succeeded = true)
     {
         Dispatcher.Invoke(() =>
         {
-            DialogResult = !_cts.IsCancellationRequested;
-            Close();
+            if (IsLoaded)
+            {
+                DialogResult = succeeded && !_cts.IsCancellationRequested;
+                Close();
+            }
         });
     }
 }

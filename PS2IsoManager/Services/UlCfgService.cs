@@ -76,14 +76,14 @@ public static class UlCfgService
     public static void DeleteEntry(string ulCfgPath, string gameId)
     {
         var entries = ReadAll(ulCfgPath);
-        entries.RemoveAll(e => e.GameId == gameId);
+        entries.RemoveAll(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase));
         WriteAll(ulCfgPath, entries);
     }
 
     public static void RenameEntry(string ulCfgPath, string gameId, string newName)
     {
         var entries = ReadAll(ulCfgPath);
-        var entry = entries.Find(e => e.GameId == gameId);
+        var entry = entries.Find(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase));
         if (entry != null)
         {
             entry.DisplayName = newName;
