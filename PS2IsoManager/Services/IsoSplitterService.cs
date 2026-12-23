@@ -33,8 +33,18 @@ public static class IsoSplitterService
 
         var chunkPaths = new string[chunkCount];
         for (int part = 0; part < chunkCount; part++)
+        {
             chunkPaths[part] = Path.Combine(outputDir, ChunkFileName(gameName, gameId, part));
 
+            // Never overwrite (or later clean up) files this run did not create.
+            if (File.Exists(chunkPaths[part]))
+                throw new IOException(
+                    $"\"{Path.GetFileName(chunkPaths[part])}\" already exists in the target folder. " +
+                    "It belongs to another game with the same name and ID, or is left over from an earlier attempt. " +
+                    "Use a different name or remove the old files first.");
+        }
+
+        var created = new List<string>();
         try
         {
             // Phase 1: Pre-allocate ALL chunk files before writing any data.
@@ -46,7 +56,8 @@ public static class IsoSplitterService
                 ct.ThrowIfCancellationRequested();
 
                 long thisChunkSize = Math.Min(ChunkSize, totalSize - (long)part * ChunkSize);
-                using var prealloc = new FileStream(chunkPaths[part], FileMode.Create, FileAccess.Write, FileShare.None);
+                using var prealloc = new FileStream(chunkPaths[part], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                created.Add(chunkPaths[part]);
                 prealloc.SetLength(thisChunkSize);
             }
             statusProgress?.Report("Writing data...");
@@ -88,21 +99,24 @@ public static class IsoSplitterService
         }
         catch
         {
-            // Cancelled or failed: never leave half-written chunks behind.
-            foreach (string chunkPath in chunkPaths)
+            // Cancelled or failed: remove the chunks this run created, and
+            // only those.
+            foreach (string chunkPath in created)
                 TryDelete(chunkPath);
             throw;
         }
     }
 
     /// <summary>
-    /// File name OPL expects for a direct ISO: "ID.Name.iso", or just
-    /// "Name.iso" when the ID is unknown (OPL then reads it from the disc).
+    /// File name for a direct ISO. OPL only treats "ID.Name.iso" as ID + title
+    /// when the ID has the classic serial layout (SLUS_202.65); any other
+    /// prefix would simply become part of the title. So non-standard or
+    /// unknown IDs get a plain "Name.iso", and OPL reads the ID from the disc.
     /// </summary>
     public static string BuildIsoFileName(string gameId, string displayName)
     {
         string safeName = SanitizeFileNamePart(displayName);
-        return string.IsNullOrEmpty(gameId) ? $"{safeName}.iso" : $"{gameId}.{safeName}.iso";
+        return Iso9660Reader.IsStandardSerial(gameId) ? $"{gameId.ToUpperInvariant()}.{safeName}.iso" : $"{safeName}.iso";
     }
 
     public static string SanitizeFileNamePart(string name)
@@ -136,6 +150,8 @@ public static class IsoSplitterService
         if (File.Exists(targetPath))
             throw new IOException($"A file named \"{isoFileName}\" already exists in the {folder} folder.");
 
+        bool createdTarget = false;
+
         var fi = new FileInfo(isoPath);
         long totalSize = fi.Length;
 
@@ -148,6 +164,7 @@ public static class IsoSplitterService
         {
             using var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
             using var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan);
+            createdTarget = true;
 
             // Pre-allocate to reduce fragmentation
             output.SetLength(totalSize);
@@ -167,8 +184,10 @@ public static class IsoSplitterService
         }
         catch
         {
-            // Cancelled or failed: never leave a half-written ISO behind.
-            TryDelete(targetPath);
+            // Cancelled or failed: never leave a half-written ISO behind
+            // (but only remove the file if this run created it).
+            if (createdTarget)
+                TryDelete(targetPath);
             throw;
         }
 
@@ -213,6 +232,10 @@ public static class IsoSplitterService
         // Refuse up front rather than fail half way through the set.
         for (int i = 0; i < chunkCount; i++)
         {
+            string source = Path.Combine(outputDir, ChunkFileName(oldName, gameId, i));
+            if (!File.Exists(source))
+                throw new FileNotFoundException($"Cannot rename: part \"{Path.GetFileName(source)}\" is missing.");
+
             string target = Path.Combine(outputDir, ChunkFileName(newName, gameId, i));
             if (File.Exists(target))
                 throw new IOException($"Cannot rename: \"{Path.GetFileName(target)}\" already exists.");
@@ -225,8 +248,7 @@ public static class IsoSplitterService
             {
                 string oldChunk = Path.Combine(outputDir, ChunkFileName(oldName, gameId, moved));
                 string newChunk = Path.Combine(outputDir, ChunkFileName(newName, gameId, moved));
-                if (File.Exists(oldChunk))
-                    File.Move(oldChunk, newChunk);
+                File.Move(oldChunk, newChunk);
             }
         }
         catch

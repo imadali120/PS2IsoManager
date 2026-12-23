@@ -1,51 +1,65 @@
 using System.IO;
+using System.Text;
 using PS2IsoManager.Models;
 
 namespace PS2IsoManager.Services;
 
+/// <summary>
+/// Reads and writes ul.cfg. Records are handled as raw 64-byte blocks so that
+/// entries this app does not touch are preserved byte-for-byte (including
+/// names written by other tools with non-ASCII bytes).
+/// </summary>
 public static class UlCfgService
 {
     private const int RecordSize = 64;
+    private const int NameSize = 32;
+    private const int IdOffset = 0x20;
+    private const int IdSize = 15;
     private const byte UsbExtremeMagic = 0x08;
+
+    /// <summary>Byte-transparent encoding: every byte maps to one char and back.</summary>
+    public static readonly Encoding NameEncoding = Encoding.Latin1;
 
     public static List<GameEntry> ReadAll(string ulCfgPath)
     {
-        var entries = new List<GameEntry>();
-        if (!File.Exists(ulCfgPath))
-            return entries;
-
-        var data = File.ReadAllBytes(ulCfgPath);
-        int count = data.Length / RecordSize;
-
-        for (int i = 0; i < count; i++)
-        {
-            int offset = i * RecordSize;
-            var entry = ParseRecord(data, offset);
-            if (entry != null)
-                entries.Add(entry);
-        }
-
-        return entries;
+        return ReadRecords(ulCfgPath).Select(ParseRecord).ToList();
     }
 
-    private static GameEntry? ParseRecord(byte[] data, int offset)
+    private static List<byte[]> ReadRecords(string ulCfgPath)
     {
-        if (offset + RecordSize > data.Length)
-            return null;
+        var records = new List<byte[]>();
+        if (!File.Exists(ulCfgPath))
+            return records;
 
-        // 0x00: 32 bytes display name (ASCII, null-padded)
-        string displayName = ReadCString(data, offset, 32);
+        var data = File.ReadAllBytes(ulCfgPath);
+
+        // A trailing partial record (damaged file) is ignored, and dropped on
+        // the next write so later records stay aligned.
+        int count = data.Length / RecordSize;
+        for (int i = 0; i < count; i++)
+        {
+            var record = new byte[RecordSize];
+            Array.Copy(data, i * RecordSize, record, 0, RecordSize);
+            records.Add(record);
+        }
+
+        return records;
+    }
+
+    private static GameEntry ParseRecord(byte[] record)
+    {
+        // 0x00: 32 bytes display name (null-padded)
+        string displayName = ReadCString(record, 0, NameSize);
 
         // 0x20: 15 bytes "ul." + Game ID (null-padded)
-        string idField = ReadCString(data, offset + 0x20, 15);
+        string idField = ReadCString(record, IdOffset, IdSize);
         string gameId = idField.StartsWith("ul.") ? idField.Substring(3) : idField;
 
         // 0x2F: 1 byte chunk count
-        byte chunkCount = data[offset + 0x2F];
+        byte chunkCount = record[0x2F];
 
         // 0x30: 1 byte media type
-        byte mediaRaw = data[offset + 0x30];
-        var media = mediaRaw == (byte)MediaType.CD ? MediaType.CD : MediaType.DVD;
+        var media = record[0x30] == (byte)MediaType.CD ? MediaType.CD : MediaType.DVD;
 
         return new GameEntry
         {
@@ -60,62 +74,87 @@ public static class UlCfgService
     {
         int length = Array.IndexOf(data, (byte)0, offset, maxLength) - offset;
         if (length < 0) length = maxLength;
-        return System.Text.Encoding.ASCII.GetString(data, offset, length);
+        return NameEncoding.GetString(data, offset, length);
     }
 
-    public static void WriteAll(string ulCfgPath, List<GameEntry> entries)
+    private static bool Matches(byte[] record, string gameId, string displayName)
+    {
+        var entry = ParseRecord(record);
+        return entry.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase)
+            && entry.DisplayName == displayName;
+    }
+
+    private static void WriteRecords(string ulCfgPath, List<byte[]> records)
     {
         // Write to a temp file first so a failure mid-write (USB pulled, disk
         // full) cannot leave a truncated ul.cfg that hides every game.
         string tempPath = ulCfgPath + ".tmp";
         using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
         {
-            foreach (var entry in entries)
-            {
-                var record = BuildRecord(entry);
+            foreach (var record in records)
                 fs.Write(record, 0, record.Length);
-            }
         }
         File.Move(tempPath, ulCfgPath, overwrite: true);
     }
 
     public static void AppendEntry(string ulCfgPath, GameEntry entry)
     {
-        using var fs = new FileStream(ulCfgPath, FileMode.Append, FileAccess.Write);
-        var record = BuildRecord(entry);
-        fs.Write(record, 0, record.Length);
+        var records = ReadRecords(ulCfgPath);
+        records.Add(BuildRecord(entry));
+        WriteRecords(ulCfgPath, records);
     }
 
-    public static void DeleteEntry(string ulCfgPath, string gameId)
+    /// <summary>
+    /// Removes the record with this ID and name. Two games may share an ID
+    /// (e.g. a mod and the original), so the name is part of the identity.
+    /// Returns false if no such record exists.
+    /// </summary>
+    public static bool DeleteEntry(string ulCfgPath, string gameId, string displayName)
     {
-        var entries = ReadAll(ulCfgPath);
-        entries.RemoveAll(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase));
-        WriteAll(ulCfgPath, entries);
+        var records = ReadRecords(ulCfgPath);
+        int index = records.FindIndex(r => Matches(r, gameId, displayName));
+        if (index < 0)
+            return false;
+
+        records.RemoveAt(index);
+        WriteRecords(ulCfgPath, records);
+        return true;
     }
 
-    public static void RenameEntry(string ulCfgPath, string gameId, string newName)
+    /// <summary>
+    /// Changes the display name of the record with this ID and name, leaving
+    /// the rest of the record and all other records untouched.
+    /// Returns false if no such record exists.
+    /// </summary>
+    public static bool RenameEntry(string ulCfgPath, string gameId, string oldName, string newName)
     {
-        var entries = ReadAll(ulCfgPath);
-        var entry = entries.Find(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase));
-        if (entry != null)
-        {
-            entry.DisplayName = newName;
-            WriteAll(ulCfgPath, entries);
-        }
+        var records = ReadRecords(ulCfgPath);
+        int index = records.FindIndex(r => Matches(r, gameId, oldName));
+        if (index < 0)
+            return false;
+
+        WriteName(records[index], newName);
+        WriteRecords(ulCfgPath, records);
+        return true;
+    }
+
+    private static void WriteName(byte[] record, string displayName)
+    {
+        Array.Clear(record, 0, NameSize);
+        var nameBytes = NameEncoding.GetBytes(displayName);
+        Array.Copy(nameBytes, 0, record, 0, Math.Min(nameBytes.Length, NameSize));
     }
 
     private static byte[] BuildRecord(GameEntry entry)
     {
         var record = new byte[RecordSize];
 
-        // 0x00: Display name (32 bytes, ASCII, null-padded)
-        var nameBytes = System.Text.Encoding.ASCII.GetBytes(entry.DisplayName);
-        Array.Copy(nameBytes, 0, record, 0, Math.Min(nameBytes.Length, 32));
+        // 0x00: Display name (32 bytes, null-padded)
+        WriteName(record, entry.DisplayName);
 
         // 0x20: "ul." + Game ID (15 bytes, null-padded)
-        string idField = "ul." + entry.GameId;
-        var idBytes = System.Text.Encoding.ASCII.GetBytes(idField);
-        Array.Copy(idBytes, 0, record, 0x20, Math.Min(idBytes.Length, 15));
+        var idBytes = NameEncoding.GetBytes("ul." + entry.GameId);
+        Array.Copy(idBytes, 0, record, IdOffset, Math.Min(idBytes.Length, IdSize));
 
         // 0x2F: Chunk count
         record[0x2F] = entry.ChunkCount;

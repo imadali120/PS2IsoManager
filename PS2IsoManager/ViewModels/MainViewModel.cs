@@ -13,7 +13,7 @@ namespace PS2IsoManager.ViewModels;
 public class MainViewModel : ViewModelBase
 {
     private const long Fat32MaxFileSize = 4_294_967_295; // 4 GiB - 1
-    private static readonly Regex IsoFileNameRegex = new(@"^([A-Z]{4}[_-]\d{3}\.\d{2})\.(.+)\.iso$", RegexOptions.IgnoreCase);
+    private static readonly Regex IsoFileNameRegex = new(@"^([A-Z]{4}_\d{3}\.\d{2})\.(.+)\.iso$", RegexOptions.IgnoreCase);
 
     private string _usbPath = string.Empty;
     private GameEntryViewModel? _selectedGame;
@@ -149,19 +149,17 @@ public class MainViewModel : ViewModelBase
             // Load ul.cfg (split) games
             string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
             var entries = UlCfgService.ReadAll(ulCfgPath);
-            var loadedGameIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var entry in entries)
             {
                 entry.Source = GameSource.UlCfg;
                 string? coverPath = CoverArtService.FindExistingCover(entry.GameId, UsbPath);
                 Games.Add(new GameEntryViewModel(entry, coverPath));
-                loadedGameIds.Add(entry.GameId);
             }
 
             // Load direct ISO games from /DVD and /CD
-            ScanIsoFolder("DVD", MediaType.DVD, loadedGameIds);
-            ScanIsoFolder("CD", MediaType.CD, loadedGameIds);
+            ScanIsoFolder("DVD", MediaType.DVD);
+            ScanIsoFolder("CD", MediaType.CD);
 
             StatusText = $"Loaded {Games.Count} game(s) from {UsbPath}";
         }
@@ -172,7 +170,7 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    private void ScanIsoFolder(string folderName, MediaType mediaType, HashSet<string> loadedGameIds)
+    private void ScanIsoFolder(string folderName, MediaType mediaType)
     {
         string folderPath = Path.Combine(UsbPath, folderName);
         if (!Directory.Exists(folderPath)) return;
@@ -199,8 +197,8 @@ public class MainViewModel : ViewModelBase
                 displayName = Path.GetFileNameWithoutExtension(fileName);
             }
 
-            if (gameId.Length > 0 && !loadedGameIds.Add(gameId)) continue;
-
+            // Every file on the drive is listed, even when two games share an
+            // ID (a mod next to the original): OPL shows both as well.
             var entry = new GameEntry
             {
                 DisplayName = displayName,
@@ -235,6 +233,23 @@ public class MainViewModel : ViewModelBase
 
     public Task AddSingleGame(string isoPath)
     {
+        try
+        {
+            AddSingleGameCore(isoPath);
+        }
+        catch (Exception ex)
+        {
+            // e.g. the source file or the drive vanished between two prompts
+            IsBusy = false;
+            MessageBox.Show($"Error adding game: {ex.Message}", "Error",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            StatusText = "Add did not complete.";
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task AddSingleGameCore(string isoPath)
+    {
         if (IsBusy || string.IsNullOrEmpty(UsbPath)) return Task.CompletedTask;
 
         var fileInfo = new FileInfo(isoPath);
@@ -260,7 +275,7 @@ public class MainViewModel : ViewModelBase
         if (gameId == null)
         {
             string message = useDirectCopy
-                ? "Could not read a Game ID from this ISO.\nEnter one (e.g. SLUS_202.65), or leave it empty to add the ISO without an ID:"
+                ? "Could not read a Game ID from this ISO.\nEnter one (e.g. SLUS_202.65), or leave it empty to copy the ISO as it is (OPL will only list it if it can read the disc itself):"
                 : "Could not read a Game ID from this ISO.\nUL format needs the boot file name as ID (e.g. SLUS_202.65):";
 
             while (true)
@@ -286,12 +301,17 @@ public class MainViewModel : ViewModelBase
             }
         }
 
-        // Check for duplicate (both ul.cfg and direct ISO games)
-        if (gameId.Length > 0 && Games.Any(g => g.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase)))
+        // Same ID as an existing game: usually a duplicate, but a mod shares
+        // the ID of the game it is based on, so let the user decide.
+        var sameId = gameId.Length > 0
+            ? Games.FirstOrDefault(g => g.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase))
+            : null;
+        if (sameId != null)
         {
-            MessageBox.Show($"Game {gameId} already exists.", "Duplicate",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return Task.CompletedTask;
+            var answer = MessageBox.Show(
+                $"A game with ID {gameId} is already on this drive:\n\"{sameId.DisplayName}\"\n\nAdd this one as well (e.g. a modded version)? It needs a different name.",
+                "Same Game ID", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return Task.CompletedTask;
         }
 
         string defaultName = Path.GetFileNameWithoutExtension(isoPath);
@@ -305,12 +325,25 @@ public class MainViewModel : ViewModelBase
         if (useDirectCopy)
             displayName = IsoSplitterService.SanitizeFileNamePart(displayName);
 
-        // Make sure it fits before writing gigabytes
+        // UL chunks are named after the game name and ID, so that pair must be unique
+        if (!useDirectCopy && Games.Any(g => !g.IsDirectIso
+                && g.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase)
+                && OplCrc32.Compute(g.DisplayName) == OplCrc32.Compute(displayName)))
+        {
+            MessageBox.Show($"\"{displayName}\" ({gameId}) already exists. Choose a different name.", "Duplicate",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return Task.CompletedTask;
+        }
+
+        // Make sure it fits before writing gigabytes (plus a little room for
+        // ul.cfg and file system overhead)
+        const long SpaceMargin = 4 * 1024 * 1024;
+        long needed = fileInfo.Length + SpaceMargin;
         long? freeSpace = IsoSplitterService.GetFreeSpace(UsbPath);
-        if (freeSpace != null && freeSpace < fileInfo.Length)
+        if (freeSpace != null && freeSpace < needed)
         {
             MessageBox.Show(
-                $"Not enough free space on the target drive.\n\nNeeded: {FormatSize(fileInfo.Length)}\nAvailable: {FormatSize(freeSpace.Value)}",
+                $"Not enough free space on the target drive.\n\nNeeded: {FormatSize(needed)}\nAvailable: {FormatSize(freeSpace.Value)}",
                 "Not Enough Space", MessageBoxButton.OK, MessageBoxImage.Warning);
             return Task.CompletedTask;
         }
@@ -479,13 +512,14 @@ public class MainViewModel : ViewModelBase
             }
             else
             {
-                // Delete chunk files
+                // Remove from ul.cfg first: if that fails nothing has been
+                // touched, and if deleting a chunk fails afterwards the
+                // leftovers are merely unused files, not a broken game.
+                string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
+                UlCfgService.DeleteEntry(ulCfgPath, SelectedGame.GameId, SelectedGame.DisplayName);
+
                 IsoSplitterService.DeleteChunks(UsbPath, SelectedGame.DisplayName,
                     SelectedGame.GameId, SelectedGame.ChunkCount);
-
-                // Remove from ul.cfg
-                string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
-                UlCfgService.DeleteEntry(ulCfgPath, SelectedGame.GameId);
             }
 
             string name = SelectedGame.DisplayName;
@@ -537,7 +571,8 @@ public class MainViewModel : ViewModelBase
                 try
                 {
                     string ulCfgPath = Path.Combine(UsbPath, "ul.cfg");
-                    UlCfgService.RenameEntry(ulCfgPath, SelectedGame.GameId, newName);
+                    if (!UlCfgService.RenameEntry(ulCfgPath, SelectedGame.GameId, oldName, newName))
+                        throw new IOException("The game is no longer listed in ul.cfg. Press Refresh (F5).");
                 }
                 catch
                 {

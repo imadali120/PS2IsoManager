@@ -80,32 +80,37 @@ public static class Iso9660Reader
 
     private static string? ParseGameIdFromCnf(string cnfText)
     {
-        // Look for BOOT2 = cdrom0:\SLUS_202.65;1 (or similar patterns)
-        var match = Regex.Match(cnfText, @"BOOT2?\s*=\s*\S*\\([A-Z]{4}[_-]\d{3}\.\d{2})", RegexOptions.IgnoreCase);
-        if (match.Success)
+        // The ID OPL needs is the name of the executable the disc boots:
+        //   BOOT2 = cdrom0:\SLUS_202.65;1
+        // Modded / homebrew discs often boot something else, e.g.
+        //   BOOT2 = cdrom0:\MYHACK.ELF;1
+        // so take whatever the BOOT2 line really says (as USBUtil does)
+        // rather than hunting for a serial-shaped string first.
+        var boot = Regex.Match(cnfText, @"^\s*BOOT2?\s*=\s*([^\r\n;]+)", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        if (boot.Success)
         {
-            return match.Groups[1].Value.ToUpperInvariant();
-        }
+            string bootFile = boot.Groups[1].Value.Trim();
+            int device = bootFile.IndexOf(':');
+            if (device >= 0) bootFile = bootFile.Substring(device + 1);
+            bootFile = bootFile.TrimStart('\\', '/').Trim();
 
-        // Fallback: try to find a game ID pattern anywhere
-        match = Regex.Match(cnfText, @"([A-Z]{4}[_-]\d{3}\.\d{2})", RegexOptions.IgnoreCase);
-        if (match.Success)
-            return match.Groups[1].Value.ToUpperInvariant();
-
-        // Modded / homebrew discs often boot a non-standard executable
-        // (e.g. BOOT2 = cdrom0:\MYHACK.ELF;1). OPL only needs the boot file
-        // name, so use it as the ID the same way USBUtil does.
-        match = Regex.Match(cnfText, @"BOOT2?\s*=\s*([^\r\n;]+)", RegexOptions.IgnoreCase);
-        if (match.Success)
-        {
-            string bootPath = match.Groups[1].Value.Trim();
-            int sep = bootPath.LastIndexOfAny(new[] { '\\', '/', ':' });
-            string bootFile = (sep >= 0 ? bootPath.Substring(sep + 1) : bootPath).Trim();
-            if (IsUsableGameId(bootFile))
+            // An executable inside a sub-folder cannot be expressed as an ID.
+            if (bootFile.IndexOfAny(new[] { '\\', '/' }) < 0 && IsUsableGameId(bootFile))
                 return bootFile.ToUpperInvariant();
         }
 
-        return null;
+        // Fallback: a serial-shaped string anywhere in the file
+        var match = Regex.Match(cnfText, @"([A-Z]{4}[_-]\d{3}\.\d{2})", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.ToUpperInvariant() : null;
+    }
+
+    /// <summary>
+    /// True for IDs in the classic serial layout (SLUS_202.65) that OPL
+    /// recognises as the prefix of an "ID.Name.iso" file name.
+    /// </summary>
+    public static bool IsStandardSerial(string? id)
+    {
+        return id != null && Regex.IsMatch(id, @"^[A-Z]{4}_\d{3}\.\d{2}$", RegexOptions.IgnoreCase);
     }
 
     /// <summary>

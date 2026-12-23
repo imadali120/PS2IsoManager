@@ -29,7 +29,7 @@ public static class OplCrc32
     public static uint Compute(string gameName)
     {
         var buffer = new byte[33];
-        var nameBytes = System.Text.Encoding.ASCII.GetBytes(gameName);
+        var nameBytes = UlCfgService.NameEncoding.GetBytes(gameName);
         Array.Copy(nameBytes, buffer, Math.Min(nameBytes.Length, 32));
 
         // Initial CRC is 0 (residual from table building: 255 << 24 shifted 8 times = 0)
