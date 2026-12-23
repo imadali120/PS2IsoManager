@@ -24,11 +24,19 @@
 
 No more hunting for ancient, sketchy USBUtil downloads. This is open-source, built with .NET 8, and just works.
 
-## Screenshot
+## Screenshots
 
 <p align="center">
-  <img src="images/main-window-new.png" alt="PS2 ISO Manager — Main Window" width="900" style="border-radius: 8px;"/>
+  <img src="images/main-window.png" alt="Main window with a game selected" width="900"/>
 </p>
+
+| Add Games queue | Verify Library |
+|:---:|:---:|
+| <img src="images/import-queue.png" alt="Add Games queue" width="440"/> | <img src="images/verify-library.png" alt="Verify Library" width="440"/> |
+
+| Light theme | Progress with speed and time left |
+|:---:|:---:|
+| <img src="images/main-window-light.png" alt="Light theme" width="440"/> | <img src="images/progress.png" alt="Copy progress" width="440"/> |
 
 ## Features
 
