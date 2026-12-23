@@ -1,0 +1,110 @@
+<Window x:Class="PS2IsoManager.Views.VerifyDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:converters="clr-namespace:PS2IsoManager.Converters"
+        Title="Verify Library"
+        Width="760" Height="540" MinWidth="560" MinHeight="320"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanResizeWithGrip"
+        ShowInTaskbar="False">
+
+    <Window.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolVisConverter"/>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="8"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="8">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" Opacity="0.6" BlurRadius="16" ShadowDepth="2"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" CornerRadius="8,8,0,0"
+                    Padding="20,14" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <StackPanel>
+                    <TextBlock Text="Verify Library" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SummaryText" FontSize="12" Margin="0,2,0,0"
+                               Foreground="{DynamicResource TextDimBrush}" Text="Checking the drive..."/>
+                </StackPanel>
+            </Border>
+
+            <Grid Grid.Row="1">
+                <!-- All good -->
+                <StackPanel x:Name="CleanPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="40" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource AccentTextBrush}" Margin="0,0,0,12"/>
+                    <TextBlock Text="No problems found" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="ul.cfg and the files on the drive agree." FontSize="12" Margin="0,4,0,0"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource TextDimBrush}"/>
+                </StackPanel>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="12,12,4,0">
+                    <ItemsControl x:Name="IssueList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{DynamicResource PanelBrush}" CornerRadius="6" Padding="12,10" Margin="0,0,8,6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border x:Name="Badge" Grid.Column="0" CornerRadius="3" Padding="6,2" Margin="0,1,12,0"
+                                                VerticalAlignment="Top" MinWidth="62"
+                                                Background="{DynamicResource AccentBrush}">
+                                            <TextBlock x:Name="BadgeText" Text="{Binding SeverityText}" FontSize="10" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center"
+                                                       Foreground="{DynamicResource AccentTextBrush}"/>
+                                        </Border>
+
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding Issue.Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Issue.Detail}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                       Foreground="{DynamicResource TextDimBrush}"/>
+                                            <CheckBox Content="{Binding Issue.RepairText}" IsChecked="{Binding IsSelected}"
+                                                      Margin="0,8,0,0" FontSize="12"
+                                                      Visibility="{Binding CanRepair, Converter={StaticResource BoolVisConverter}}"/>
+                                            <TextBlock Text="{Binding Result}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource AccentTextBrush}"
+                                                       Visibility="{Binding HasResult, Converter={StaticResource BoolVisConverter}}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsError}" Value="True">
+                                        <Setter TargetName="Badge" Property="Background" Value="{DynamicResource HighlightTintBrush}"/>
+                                        <Setter TargetName="BadgeText" Property="Foreground" Value="{DynamicResource HighlightBrush}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+
+            <Border Grid.Row="2" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,8,8" Padding="20,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid>
+                    <TextBlock x:Name="FooterText" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Left"
+                               Foreground="{DynamicResource TextDimBrush}" MaxWidth="330" TextWrapping="Wrap"
+                               Text="Nothing is changed until you choose Repair."/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="RescanButton" Content="Scan Again" Click="RescanButton_Click" Margin="0,0,8,0"
+                                Background="{DynamicResource SurfaceBrush}"/>
+                        <Button x:Name="RepairButton" Content="Repair Selected" Click="RepairButton_Click" Margin="0,0,8,0"
+                                IsEnabled="False"/>
+                        <Button x:Name="CloseButton" Content="Close" Click="CloseButton_Click" Background="{DynamicResource SurfaceBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -1,13 +1,14 @@
 <Window x:Class="PS2IsoManager.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PS2IsoManager"
         xmlns:vm="clr-namespace:PS2IsoManager.ViewModels"
         xmlns:views="clr-namespace:PS2IsoManager.Views"
         xmlns:converters="clr-namespace:PS2IsoManager.Converters"
         Title="PS2 ISO Manager"
         Icon="app-icon.ico"
-        Width="1100" Height="700"
-        MinWidth="800" MinHeight="500"
+        Width="1180" Height="780"
+        MinWidth="900" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -25,11 +26,16 @@
         <vm:MainViewModel/>
     </Window.DataContext>
 
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static local:MainWindow.FocusSearchCommand}" Executed="FocusSearch_Executed"/>
+    </Window.CommandBindings>
+
     <Window.InputBindings>
         <KeyBinding Key="Delete" Command="{Binding DeleteGameCommand}"/>
         <KeyBinding Key="F2" Command="{Binding RenameGameCommand}"/>
         <KeyBinding Key="F5" Command="{Binding RefreshCommand}"/>
         <KeyBinding Key="A" Modifiers="Ctrl" Command="{Binding AddGameCommand}"/>
+        <KeyBinding Key="F" Modifiers="Ctrl" Command="{x:Static local:MainWindow.FocusSearchCommand}"/>
     </Window.InputBindings>
 
     <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="8"
@@ -75,46 +81,78 @@
             <!-- Toolbar -->
             <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" Padding="8,6"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="Select Folder" Command="{Binding SelectFolderCommand}"
-                            Margin="0,0,6,0" ToolTip="Select USB drive or OPL folder"/>
-                    <Button Content="Add Game (Ctrl+A)" Command="{Binding AddGameCommand}"
-                            Margin="0,0,6,0" ToolTip="Add a PS2 ISO"/>
-                    <Button Content="Refresh (F5)" Command="{Binding RefreshCommand}"
-                            Margin="0,0,6,0"/>
-                    <CheckBox Content="Always use UL format" IsChecked="{Binding PreferUlFormat}"
-                              VerticalAlignment="Center" Margin="6,0,6,0"
-                              Foreground="{DynamicResource TextBrush}"
-                              ToolTip="Split every game into UL (USBExtreme) chunks, like USBUtil. When off, ISOs under 4 GB are copied as-is to the DVD/CD folder."/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
 
-                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Select Folder" Command="{Binding SelectFolderCommand}"
+                                Margin="0,0,6,0" ToolTip="Select the USB drive or OPL folder"/>
+                        <Button Content="Add Games" Command="{Binding AddGameCommand}"
+                                Margin="0,0,6,0" ToolTip="Add one or more PS2 ISOs (Ctrl+A). You can also drop ISO files on the window."/>
+                        <Button Content="Refresh" Command="{Binding RefreshCommand}"
+                                Margin="0,0,6,0" ToolTip="Read the drive again (F5)"/>
 
-                    <Button Content="Download All Art" Command="{Binding DownloadAllArtCommand}"
-                            Margin="6,0,0,0"/>
+                        <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
 
-                    <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
+                        <!-- Format for new games -->
+                        <Button Content="{Binding FormatLabel}" Margin="6,0,6,0"
+                                Style="{DynamicResource QuietButton}" Click="MenuButton_Click"
+                                ToolTip="How new games are stored on the drive">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Auto: ISO when it fits, otherwise UL"
+                                              Command="{Binding SetFormatCommand}" CommandParameter="Auto"/>
+                                    <MenuItem Header="ISO: one file in the DVD or CD folder"
+                                              Command="{Binding SetFormatCommand}" CommandParameter="Iso"/>
+                                    <MenuItem Header="UL: 1 GiB parts, like USBUtil"
+                                              Command="{Binding SetFormatCommand}" CommandParameter="Ul"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
 
-                    <!-- Theme picker -->
-                    <Button x:Name="ThemeButton" Content="Theme" Margin="6,0,0,0"
-                            Background="{DynamicResource SurfaceBrush}"
-                            Click="ThemeButton_Click">
-                        <Button.ContextMenu>
-                            <ContextMenu x:Name="ThemeMenu">
-                                <MenuItem Header="OPL Dark" Click="ThemeMenuItem_Click" Tag="OplDark"/>
-                                <MenuItem Header="Midnight" Click="ThemeMenuItem_Click" Tag="Midnight"/>
-                                <MenuItem Header="Light" Click="ThemeMenuItem_Click" Tag="Light"/>
-                                <MenuItem Header="Cosmic" Click="ThemeMenuItem_Click" Tag="Cosmic"/>
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
+                        <Button Content="Tools" Margin="0,0,6,0"
+                                Style="{DynamicResource QuietButton}" Click="MenuButton_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Verify Library..." Command="{Binding VerifyLibraryCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="Download Missing Covers" Command="{Binding DownloadCoversCommand}"/>
+                                    <MenuItem Header="Download All Missing Artwork" Command="{Binding DownloadAllArtCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="Verify games after copying" IsCheckable="True"
+                                              IsChecked="{Binding VerifyAfterTransfer, Mode=TwoWay}"/>
+                                    <MenuItem Header="Look up game names from the ID" IsCheckable="True"
+                                              IsChecked="{Binding LookupGameNames, Mode=TwoWay}"/>
+                                    <MenuItem Header="Update the Game Name List" Command="{Binding UpdateTitlesCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
 
-                    <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="10,4" Margin="12,0,0,0"
-                            VerticalAlignment="Center"
+                        <!-- Theme picker -->
+                        <Button x:Name="ThemeButton" Content="Theme"
+                                Style="{DynamicResource QuietButton}" Click="MenuButton_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu x:Name="ThemeMenu">
+                                    <MenuItem Header="OPL Dark" Click="ThemeMenuItem_Click" Tag="OplDark"/>
+                                    <MenuItem Header="Midnight" Click="ThemeMenuItem_Click" Tag="Midnight"/>
+                                    <MenuItem Header="Light" Click="ThemeMenuItem_Click" Tag="Light"/>
+                                    <MenuItem Header="Cosmic" Click="ThemeMenuItem_Click" Tag="Cosmic"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="10,4"
+                            Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right"
+                            ToolTip="{Binding UsbPath}"
                             Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}}">
                         <TextBlock Text="{Binding UsbPath}" Foreground="{DynamicResource AccentTextBrush}" FontSize="12"
-                                   FontFamily="Consolas" MaxWidth="500" TextTrimming="CharacterEllipsis"/>
+                                   FontFamily="Consolas" TextTrimming="CharacterEllipsis"/>
                     </Border>
-                </StackPanel>
+                </Grid>
             </Border>
 
             <!-- Main Content -->
@@ -125,7 +163,7 @@
                     <ColumnDefinition Width="*" MinWidth="260" MaxWidth="380"/>
                 </Grid.ColumnDefinitions>
 
-                <views:GameListView Grid.Column="0" DataContext="{Binding}"/>
+                <views:GameListView x:Name="GameList" Grid.Column="0" DataContext="{Binding}"/>
 
                 <GridSplitter Grid.Column="1" Width="3" Background="{DynamicResource BorderBrush}"
                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
@@ -137,13 +175,24 @@
             <Border Grid.Row="3" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,8,8"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                 <Grid Margin="12,0">
-                    <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center"
-                               FontSize="12" Foreground="{DynamicResource TextDimBrush}" MaxWidth="500"
-                               TextTrimming="CharacterEllipsis" HorizontalAlignment="Left"/>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                                VerticalAlignment="Center">
-                        <!-- DVD count -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center"
+                                   FontSize="12" Foreground="{DynamicResource TextDimBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Button Content="Cancel" Style="{DynamicResource LinkButton}" Margin="8,0,0,0"
+                                Command="{Binding CancelBackgroundCommand}"
+                                Visibility="{Binding CanCancelBackground, Converter={StaticResource BoolVisConverter}}"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextVeryDimBrush}" VerticalAlignment="Center"
+                                   Text="{Binding CountText}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+
                         <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0">
                             <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}">
                                 <Run Text="DVD "/>
@@ -151,7 +200,6 @@
                             </TextBlock>
                         </Border>
 
-                        <!-- CD count -->
                         <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0">
                             <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}">
                                 <Run Text="CD "/>
@@ -159,25 +207,23 @@
                             </TextBlock>
                         </Border>
 
-                        <!-- Separator -->
                         <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="4,4"/>
 
-                        <!-- Total size -->
-                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0">
-                            <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}">
-                                <Run Text="{Binding EstimatedSize, Mode=OneWay}" FontWeight="SemiBold"/>
-                            </TextBlock>
+                        <!-- Space used by the games -->
+                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0"
+                                ToolTip="Space used by the games on this drive">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}"
+                                       Text="{Binding TotalSizeText}" FontWeight="SemiBold"/>
                         </Border>
 
-                        <!-- Separator -->
-                        <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="4,4"/>
-
-                        <!-- Game count -->
-                        <TextBlock FontSize="11" Foreground="{DynamicResource TextVeryDimBrush}" VerticalAlignment="Center"
-                                   Margin="4,0,0,0">
-                            <Run Text="{Binding Games.Count, Mode=OneWay}" FontWeight="SemiBold"/>
-                            <Run Text=" game(s)"/>
-                        </TextBlock>
+                        <!-- Free space and file system -->
+                        <StackPanel Orientation="Horizontal"
+                                    Visibility="{Binding HasDriveInfo, Converter={StaticResource BoolVisConverter}}">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextDimBrush}" VerticalAlignment="Center"
+                                       Text="{Binding FreeSpaceText}" Margin="8,0,0,0"/>
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextVeryDimBrush}" VerticalAlignment="Center"
+                                       Text="{Binding FileSystemText}" Margin="8,0,0,0"/>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>

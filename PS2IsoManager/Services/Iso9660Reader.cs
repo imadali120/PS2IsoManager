@@ -8,7 +8,10 @@ public static class Iso9660Reader
 {
     private const int SectorSize = 2048;
     private const int PvdSector = 16;
-    public const int MaxGameIdLength = 12;
+    public const int MaxGameIdLength = 12;   // UL startup field ("ul." + 12 bytes)
+    public const int MaxIsoGameIdLength = 11; // OPL keeps 11 characters when it reads the ID from an ISO
+    public const int MaxUlNameLength = 32;   // UL_GAME_NAME_MAX in OPL
+    public const int MaxIsoNameLength = 160; // ISO_GAME_NAME_MAX in OPL
 
     public static string? ExtractGameId(string isoPath)
     {
@@ -129,10 +132,46 @@ public static class Iso9660Reader
         return true;
     }
 
+    /// <summary>
+    /// Guesses whether an image is a CD or a DVD. PS2 DVDs are ISO9660/UDF
+    /// bridge discs, PS2 CDs are plain ISO9660, so a UDF volume recognition
+    /// sequence means DVD. Without one, size decides: nothing larger than a
+    /// CD can be a CD.
+    /// </summary>
     public static Models.MediaType DetectMediaType(string isoPath)
     {
-        var fi = new FileInfo(isoPath);
-        // CD-ROM ISOs are typically under 700 MB
-        return fi.Length <= 700L * 1024 * 1024 ? Models.MediaType.CD : Models.MediaType.DVD;
+        // Above this sector count nothing is a CD (the cut-off PCSX2 uses too).
+        const long MaxCdSize = 452_849L * SectorSize;
+
+        long length = new FileInfo(isoPath).Length;
+        if (length > MaxCdSize)
+            return Models.MediaType.DVD;
+
+        return HasUdfDescriptors(isoPath) ? Models.MediaType.DVD : Models.MediaType.CD;
+    }
+
+    private static bool HasUdfDescriptors(string isoPath)
+    {
+        try
+        {
+            using var fs = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var sector = new byte[SectorSize];
+
+            // The volume recognition sequence starts at sector 16; the UDF
+            // markers (BEA01 / NSR0x / TEA01) follow the ISO9660 descriptors.
+            for (int lba = PvdSector; lba <= 64; lba++)
+            {
+                fs.Seek((long)lba * SectorSize, SeekOrigin.Begin);
+                if (fs.Read(sector, 0, SectorSize) < 6) break;
+
+                string id = Encoding.ASCII.GetString(sector, 1, 5);
+                if (id is "BEA01" or "NSR02" or "NSR03" or "TEA01")
+                    return true;
+                if (id != "CD001")
+                    break; // end of the recognition sequence
+            }
+        }
+        catch { }
+        return false;
     }
 }

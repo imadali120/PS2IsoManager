@@ -32,15 +32,27 @@ No more hunting for ancient, sketchy USBUtil downloads. This is open-source, bui
 
 ## Features
 
-- **Split PS2 ISOs** into 1 GiB chunks in OPL/USBExtreme format
-- **Direct ISO copy** to `DVD/` or `CD/` for ISOs under 4 GB — or tick **Always use UL format** to split every game like USBUtil does
-- **Auto-detect Game ID** by reading SYSTEM.CNF from the ISO (ISO9660 parsing), including modded discs that boot a non-standard executable
-- **ul.cfg management** — add, delete, and rename games with proper binary record handling
-- **Cover art download** from the [ps2-covers](https://github.com/xlenore/ps2-covers) GitHub archive
+**Adding games**
+- **One import queue** — pick or drop any number of ISOs, check ID, name, format and media for all of them in one list, then add everything in a single run
+- **ISO or UL, chosen for you** — ISOs go to `DVD/` or `CD/` as they are; games too large for FAT32 are split into 1 GiB UL parts. Force either format per game or for everything
+- **exFAT aware** — on exFAT drives (OPL 1.2.0 beta or newer) large games stay a single ISO
+- **Game ID from the disc** — read from `SYSTEM.CNF`, including modded discs that boot a non-standard executable
+- **Game names from the ID** — titles are filled in from a 13,000-game list, downloaded once and cached
+- **CD/DVD detection** from the disc structure, with a one-click override
+- **Progress you can read** — speed, time left, elapsed, per-game and overall progress
+- **Verification** — every game can be read back from the drive and compared with the original (SHA-256), which catches faulty drives and cables before you find out on the console
+
+**Managing the library**
+- **Search and sort** by name, ID, size, format or media
+- **Convert between UL and ISO** on the drive; the original is only removed once the new copy is written and verified
+- **Verify Library** — finds missing or damaged parts, files that no longer match their `ul.cfg` entry, unlisted leftovers, a damaged `ul.cfg` and artwork OPL cannot show, and repairs what you tick
+- **Rename, delete, switch CD/DVD, open file location** from the detail panel or the right-click menu
+- **Full OPL artwork** — cover, back cover, disc, spine, logo, background and screenshots, saved as PNG under the names OPL expects
+- **Real sizes and free space** in the list and status bar
+
+**The rest**
 - **4 selectable themes** — OPL Dark, Midnight, Light, and Cosmic — switch at runtime, persisted across sessions
-- **Drag & drop** ISO files directly onto the window
-- **Keyboard shortcuts** — `Ctrl+A` add, `F2` rename, `Del` delete, `F5` refresh
-- **Remembers your folder** across sessions
+- **Stays responsive** — the drive is read in the background, so large libraries on slow USB sticks do not freeze the window
 - **No external dependencies** — pure .NET 8 WPF, no NuGet packages needed
 
 ## Installation
@@ -59,18 +71,27 @@ dotnet run --project PS2IsoManager
 
 ## Usage
 
-1. **Select Folder** — Point to your USB drive or the folder where OPL looks for games (e.g. `F:\DVD`)
-2. **Add Game** — Pick a PS2 `.iso` file. The app will:
-   - Extract the Game ID from `SYSTEM.CNF` automatically
-   - Ask you for a display name (max 32 characters)
-   - Copy the ISO to `DVD/` or `CD/` if it is under 4 GB, otherwise split it into 1 GiB chunks and register it in `ul.cfg`
-   - With **Always use UL format** ticked, every game is split and registered in `ul.cfg`, whatever its size
-3. **Download Art** — Fetches cover art and saves it to `ART/{GAME_ID}_COV.jpg` (OPL format)
-4. **Rename / Delete** — Right from the detail panel or keyboard shortcuts
-5. **Plug USB into PS2** — Boot OPL, your games show up
+1. **Select Folder** — point to the root of your USB drive (the folder that holds `DVD`, `CD`, `ART` and `ul.cfg`)
+2. **Add Games** — pick one or more PS2 `.iso` files, or drop them on the window. The queue shows, for each game:
+   - the **Game ID** read from the disc (editable)
+   - the **name** OPL will show, looked up from the ID when possible (editable)
+   - the **format** (ISO or UL) and **media** (CD or DVD) — click to change
+   - anything that would stop the game from working, before a single byte is copied
+3. Press **Add** — all games are copied in one run, with speed and time left. Cancel removes only what the run created
+4. **Artwork** — downloads cover, disc, background and screenshots for the selected game; **Tools → Download All Missing Artwork** does it for the whole library
+5. **Plug the USB into your PS2** — boot OPL, your games show up
 
-### Drag & Drop
-Just drag `.iso` files onto the window. Multiple files supported.
+### Format
+
+| Setting | What happens |
+|---------|--------------|
+| **Auto** (default) | One ISO in `DVD/` or `CD/` when the file fits on the drive, otherwise UL parts |
+| **ISO** | Always one ISO. Games over 4 GiB need an exFAT drive |
+| **UL** | Always 1 GiB parts listed in `ul.cfg`, like USBUtil |
+
+### Verify Library
+
+**Tools → Verify Library** compares `ul.cfg` with the files on the drive and lists what it finds. Nothing is changed until you choose **Repair**; repairs that delete files are never ticked for you, and `ul.cfg` is backed up to `ul.cfg.bak` before it is rewritten.
 
 ## How It Works
 
@@ -82,7 +103,8 @@ OPL loads games from USB using a specific format:
 |-----------|-------------|
 | `ul.cfg` | Binary file with 64-byte records for each game |
 | `ul.{CRC32}.{GAME_ID}.XX` | Split chunk files (1 GiB each) |
-| `ART/{GAME_ID}_COV.jpg` | Cover art (optional) |
+| `DVD/{GAME_ID}.{Name}.iso`, `CD/...` | Games stored as one ISO (or plain `{Name}.iso`) |
+| `ART/{GAME_ID}_COV.png` | Artwork (optional): `_COV`, `_COV2`, `_ICO`, `_LAB`, `_LGO`, `_BG`, `_SCR`, `_SCR2`. PNG only in current OPL |
 
 ### ul.cfg Record Layout (64 bytes)
 
@@ -123,31 +145,34 @@ Modded and homebrew discs often boot something else, e.g. `BOOT2 = cdrom0:\MYHAC
 PS2IsoManager/
 ├── Models/
 │   ├── GameEntry.cs              # Game record model
-│   └── MediaType.cs              # CD (0x12) / DVD (0x14) enum
+│   ├── MediaType.cs              # CD (0x12) / DVD (0x14) enum
+│   └── TransferProgress.cs       # Phase + bytes reported by a transfer
 ├── Services/
 │   ├── OplCrc32.cs               # OPL's non-standard CRC32
-│   ├── UlCfgService.cs           # ul.cfg binary read/write
-│   ├── IsoSplitterService.cs     # Async ISO chunking with progress
-│   ├── Iso9660Reader.cs          # ISO9660 → SYSTEM.CNF → Game ID
-│   ├── CoverArtService.cs        # Cover art downloader
+│   ├── UlCfgService.cs           # ul.cfg binary read/write (raw records, atomic saves)
+│   ├── IsoSplitterService.cs     # Split, copy and join with progress and read-back verification
+│   ├── Iso9660Reader.cs          # ISO9660 → SYSTEM.CNF → Game ID, CD/DVD detection
+│   ├── LibraryScanner.cs         # Reads everything OPL would find on the drive
+│   ├── LibraryVerifier.cs        # Finds and repairs inconsistencies
+│   ├── ArtService.cs             # OPL artwork downloader (PNG)
+│   ├── GameTitleDatabase.cs      # Game names by ID (downloaded once, cached)
+│   ├── AppSettings.cs            # Preferences (JSON under %LocalAppData%)
 │   └── ThemeManager.cs           # Runtime theme switching + persistence
 ├── ViewModels/
-│   ├── ViewModelBase.cs          # INotifyPropertyChanged
-│   ├── RelayCommand.cs           # ICommand implementation
 │   ├── MainViewModel.cs          # App logic and commands
-│   └── GameEntryViewModel.cs     # Per-game UI wrapper
+│   ├── GameEntryViewModel.cs     # Per-game UI wrapper
+│   └── ImportItem.cs             # One row of the import queue
 ├── Views/
-│   ├── GameListView.xaml         # OPL-style game list
+│   ├── GameListView.xaml         # Search, sort and the OPL-style game list
 │   ├── GameDetailView.xaml       # Cover art + metadata panel
-│   └── ProgressDialog.xaml       # Split progress with cancel
+│   ├── ImportQueueDialog.xaml    # Editable list of games about to be added
+│   ├── ProgressDialog.xaml       # Speed, time left, per-game and overall progress
+│   ├── VerifyDialog.xaml         # Findings and repairs
+│   └── InputDialog.cs            # Small themed text prompt
 ├── Converters/                   # WPF value converters
 ├── Resources/Themes/
 │   ├── BaseStyles.xaml           # Shared styles (all themes)
 │   └── Colors/                   # Per-theme color palettes
-│       ├── OplDarkColors.xaml
-│       ├── MidnightColors.xaml
-│       ├── LightColors.xaml
-│       └── CosmicColors.xaml
 ├── MainWindow.xaml               # Shell with custom chrome
 └── App.xaml                      # Entry point + theme loading
 ```
@@ -171,7 +196,8 @@ dotnet publish PS2IsoManager/PS2IsoManager.csproj -c Release -r win-x64 --self-c
 
 | Key | Action |
 |-----|--------|
-| `Ctrl+A` | Add Game |
+| `Ctrl+A` | Add Games |
+| `Ctrl+F` | Search |
 | `F2` | Rename selected game |
 | `Delete` | Delete selected game |
 | `F5` | Refresh game list |
@@ -179,7 +205,8 @@ dotnet publish PS2IsoManager/PS2IsoManager.csproj -c Release -r win-x64 --self-c
 ## Acknowledgments
 
 - [Open PS2 Loader](https://github.com/ps2homebrew/Open-PS2-Loader) — the homebrew loader this tool targets
-- [ps2-covers](https://github.com/xlenore/ps2-covers) — PS2 cover art archive
+- [ps2-covers](https://github.com/xlenore/ps2-covers) and the [OPL Manager art database archive](https://github.com/Luden02/psx-ps2-opl-art-database) — artwork
+- [GameDB-PS2](https://github.com/niemasd/GameDB-PS2) — game titles by serial (downloaded at runtime, not bundled)
 - USBUtil / Tihwin — reference implementations for the USBExtreme format
 
 ## License

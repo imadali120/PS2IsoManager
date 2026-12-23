@@ -13,10 +13,9 @@ public enum AppTheme
 
 public static class ThemeManager
 {
-    private static readonly string SettingsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PS2IsoManager");
+    private static string SettingsDir => AppSettings.DataDirectory;
 
-    private static readonly string ThemeSettingsPath = Path.Combine(SettingsDir, "theme.txt");
+    private static string ThemeSettingsPath => Path.Combine(SettingsDir, "theme.txt");
 
     public static AppTheme CurrentTheme { get; private set; } = AppTheme.OplDark;
 
@@ -29,15 +28,15 @@ public static class ThemeManager
 
         string colorFile = theme switch
         {
-            AppTheme.OplDark  => "Resources/Themes/Colors/OplDarkColors.xaml",
-            AppTheme.Midnight => "Resources/Themes/Colors/MidnightColors.xaml",
-            AppTheme.Light    => "Resources/Themes/Colors/LightColors.xaml",
-            AppTheme.Cosmic   => "Resources/Themes/Colors/CosmicColors.xaml",
-            _ => "Resources/Themes/Colors/OplDarkColors.xaml"
+            AppTheme.OplDark  => "/PS2IsoManager;component/Resources/Themes/Colors/OplDarkColors.xaml",
+            AppTheme.Midnight => "/PS2IsoManager;component/Resources/Themes/Colors/MidnightColors.xaml",
+            AppTheme.Light    => "/PS2IsoManager;component/Resources/Themes/Colors/LightColors.xaml",
+            AppTheme.Cosmic   => "/PS2IsoManager;component/Resources/Themes/Colors/CosmicColors.xaml",
+            _ => "/PS2IsoManager;component/Resources/Themes/Colors/OplDarkColors.xaml"
         };
 
         dicts.Add(new ResourceDictionary { Source = new Uri(colorFile, UriKind.Relative) });
-        dicts.Add(new ResourceDictionary { Source = new Uri("Resources/Themes/BaseStyles.xaml", UriKind.Relative) });
+        dicts.Add(new ResourceDictionary { Source = new Uri("/PS2IsoManager;component/Resources/Themes/BaseStyles.xaml", UriKind.Relative) });
 
         SaveTheme(theme);
     }

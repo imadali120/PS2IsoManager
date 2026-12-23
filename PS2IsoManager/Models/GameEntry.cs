@@ -15,5 +15,8 @@ public class GameEntry
     public GameSource Source { get; set; } = GameSource.UlCfg;
     public string? IsoFileName { get; set; }
 
+    /// <summary>Bytes on the drive (all parts of a UL game, or the ISO file).</summary>
+    public long SizeBytes { get; set; }
+
     public string FormattedGameId => GameId.Replace('.', '_').Replace('\\', '_');
 }

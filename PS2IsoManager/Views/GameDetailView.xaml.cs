@@ -29,6 +29,17 @@ public partial class GameDetailView : UserControl
         }
     }
 
+    private void MoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { ContextMenu: { } menu } button)
+        {
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+            menu.DataContext = DataContext;
+            menu.IsOpen = true;
+        }
+    }
+
     private void PlayFadeIn()
     {
         if (DetailContent == null) return;

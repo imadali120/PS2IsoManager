@@ -1,10 +1,15 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+using PS2IsoManager.Models;
 
 namespace PS2IsoManager.Services;
 
 public static class IsoSplitterService
 {
-    private const long ChunkSize = 1_073_741_824; // 1 GiB
+    public const long ChunkSize = 1_073_741_824; // 1 GiB
+    public const long Fat32MaxFileSize = 4_294_967_295; // 4 GiB - 1
     private const int BufferSize = 4 * 1024 * 1024; // 4 MiB
 
     public static string ChunkFileName(string gameName, string gameId, int part)
@@ -17,12 +22,14 @@ public static class IsoSplitterService
         string outputDir,
         string gameName,
         string gameId,
-        IProgress<double>? progress = null,
+        IProgress<TransferProgress>? progress = null,
         CancellationToken ct = default,
-        IProgress<string>? statusProgress = null)
+        bool verify = false)
     {
-        var fi = new FileInfo(isoPath);
-        long totalSize = fi.Length;
+        // The source stays open (and closed to writers) from the moment its
+        // length is read, so what gets copied and verified is the whole file.
+        using var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+        long totalSize = input.Length;
         if (totalSize == 0)
             throw new IOException("The ISO file is empty.");
 
@@ -50,50 +57,61 @@ public static class IsoSplitterService
             // Phase 1: Pre-allocate ALL chunk files before writing any data.
             // This lets FAT32 find contiguous space for each file and avoids
             // fragmentation from interleaved allocations.
-            statusProgress?.Report($"Allocating {chunkCount} chunk(s) on disk...");
             for (int part = 0; part < chunkCount; part++)
             {
                 ct.ThrowIfCancellationRequested();
+                progress?.Report(new TransferProgress(TransferPhase.Allocating, 0, totalSize, part + 1, chunkCount));
 
                 long thisChunkSize = Math.Min(ChunkSize, totalSize - (long)part * ChunkSize);
                 using var prealloc = new FileStream(chunkPaths[part], FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 created.Add(chunkPaths[part]);
                 prealloc.SetLength(thisChunkSize);
             }
-            statusProgress?.Report("Writing data...");
 
             // Phase 2: Write data into the pre-allocated files
             var buffer = new byte[BufferSize];
             long totalBytesRead = 0;
+            using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
 
-            using var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
-
-            for (int part = 0; part < chunkCount; part++)
             {
-                ct.ThrowIfCancellationRequested();
-
-                long chunkSize = Math.Min(ChunkSize, totalSize - totalBytesRead);
-
-                using var output = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan);
-
-                long bytesRemaining = chunkSize;
-                while (bytesRemaining > 0)
+                for (int part = 0; part < chunkCount; part++)
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    int toRead = (int)Math.Min(buffer.Length, bytesRemaining);
-                    int bytesRead = await input.ReadAsync(buffer.AsMemory(0, toRead), ct);
-                    if (bytesRead == 0)
-                        throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
+                    long chunkSize = Math.Min(ChunkSize, totalSize - totalBytesRead);
 
-                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                    using var output = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
 
-                    totalBytesRead += bytesRead;
-                    bytesRemaining -= bytesRead;
+                    long bytesRemaining = chunkSize;
+                    while (bytesRemaining > 0)
+                    {
+                        ct.ThrowIfCancellationRequested();
 
-                    progress?.Report((double)totalBytesRead / totalSize);
+                        int toRead = (int)Math.Min(buffer.Length, bytesRemaining);
+                        int bytesRead = await input.ReadAsync(buffer.AsMemory(0, toRead), ct);
+                        if (bytesRead == 0)
+                            throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
+
+                        hash?.AppendData(buffer, 0, bytesRead);
+                        await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+
+                        totalBytesRead += bytesRead;
+                        bytesRemaining -= bytesRead;
+
+                        progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, part + 1, chunkCount));
+                    }
+
+                    // Make sure the data has really left for the drive before
+                    // the game is reported as done.
+                    output.Flush(flushToDisk: true);
                 }
             }
+
+            if (input.Length != totalSize || await input.ReadAsync(buffer.AsMemory(0, 1), ct) != 0)
+                throw new IOException("The ISO file changed while it was being read.");
+
+            if (hash != null)
+                await VerifyAsync(chunkPaths, hash.GetHashAndReset(), totalSize, progress, ct);
 
             return chunkCount;
         }
@@ -105,6 +123,140 @@ public static class IsoSplitterService
                 TryDelete(chunkPath);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Joins the parts of a UL game back into one ISO file. The target must
+    /// not exist; it is removed again if the join is cancelled or fails.
+    /// </summary>
+    public static async Task JoinAsync(
+        IReadOnlyList<string> chunkPaths,
+        string targetPath,
+        IProgress<TransferProgress>? progress = null,
+        CancellationToken ct = default,
+        bool verify = false)
+    {
+        if (chunkPaths.Count == 0)
+            throw new IOException("The game has no parts to join.");
+
+        long totalSize = 0;
+        foreach (string chunkPath in chunkPaths)
+        {
+            var fi = new FileInfo(chunkPath);
+            if (!fi.Exists)
+                throw new FileNotFoundException($"Part \"{Path.GetFileName(chunkPath)}\" is missing.");
+            totalSize += fi.Length;
+        }
+
+        if (File.Exists(targetPath))
+            throw new IOException($"A file named \"{Path.GetFileName(targetPath)}\" already exists.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+
+        bool createdTarget = false;
+        try
+        {
+            var buffer = new byte[BufferSize];
+            long done = 0;
+            using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+
+            using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
+            {
+                createdTarget = true;
+                progress?.Report(new TransferProgress(TransferPhase.Allocating, 0, totalSize, 1, 1));
+                output.SetLength(totalSize);
+
+                for (int part = 0; part < chunkPaths.Count; part++)
+                {
+                    using var input = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                    while (true)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+                        if (bytesRead == 0) break;
+
+                        hash?.AppendData(buffer, 0, bytesRead);
+                        await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                        done += bytesRead;
+                        progress?.Report(new TransferProgress(TransferPhase.Writing, done, totalSize, part + 1, chunkPaths.Count));
+                    }
+                }
+
+                if (done != totalSize)
+                    throw new IOException("The parts changed size while they were being joined.");
+                output.Flush(flushToDisk: true);
+            }
+
+            if (hash != null)
+                await VerifyAsync(new[] { targetPath }, hash.GetHashAndReset(), totalSize, progress, ct);
+        }
+        catch
+        {
+            if (createdTarget)
+                TryDelete(targetPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Reads the written files back from the drive and compares their SHA-256
+    /// with what was read from the source. The read bypasses the Windows file
+    /// cache where possible, so it checks what is actually on the drive.
+    /// </summary>
+    private static Task VerifyAsync(
+        IReadOnlyList<string> writtenPaths,
+        byte[] expectedHash,
+        long totalSize,
+        IProgress<TransferProgress>? progress,
+        CancellationToken ct)
+    {
+        return Task.Run(() =>
+        {
+            const int Alignment = 4096;
+            const FileOptions NoBuffering = (FileOptions)0x20000000;
+
+            // Unbuffered reads need a sector-aligned buffer.
+            byte[] pinned = GC.AllocateUninitializedArray<byte>(BufferSize + Alignment, pinned: true);
+            long address = Marshal.UnsafeAddrOfPinnedArrayElement(pinned, 0).ToInt64();
+            int start = (int)((Alignment - address % Alignment) % Alignment);
+
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long done = 0;
+
+            for (int i = 0; i < writtenPaths.Count; i++)
+            {
+                SafeFileHandle handle;
+                try
+                {
+                    handle = File.OpenHandle(writtenPaths[i], FileMode.Open, FileAccess.Read, FileShare.Read, NoBuffering | FileOptions.SequentialScan);
+                }
+                catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+                {
+                    handle = File.OpenHandle(writtenPaths[i], FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
+                }
+
+                using (handle)
+                {
+                    long offset = 0;
+                    while (true)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        int bytesRead = RandomAccess.Read(handle, pinned.AsSpan(start, BufferSize), offset);
+                        if (bytesRead == 0) break;
+
+                        hash.AppendData(pinned, start, bytesRead);
+                        offset += bytesRead;
+                        done += bytesRead;
+                        progress?.Report(new TransferProgress(TransferPhase.Verifying, done, totalSize, i + 1, writtenPaths.Count));
+                    }
+                }
+            }
+
+            if (done != totalSize || !hash.GetHashAndReset().AsSpan().SequenceEqual(expectedHash))
+                throw new IOException(
+                    "Verification failed: the data on the target drive does not match the source. " +
+                    "The drive or its connection may be faulty. Nothing was added.");
+        }, ct);
     }
 
     /// <summary>
@@ -121,8 +273,15 @@ public static class IsoSplitterService
 
     public static string SanitizeFileNamePart(string name)
     {
+        // Keep titles readable: "Grand Theft Auto: San Andreas" becomes
+        // "Grand Theft Auto - San Andreas" rather than "Grand Theft Auto_ San Andreas".
+        string cleaned = name.Replace(": ", " - ").Replace(':', '-')
+                             .Replace('/', '-').Replace('\\', '-').Replace('|', '-')
+                             .Replace('"', '\'').Replace("?", "").Replace("*", "")
+                             .Replace('<', '(').Replace('>', ')');
+
         var invalid = Path.GetInvalidFileNameChars();
-        var chars = name.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
+        var chars = cleaned.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
         string result = new string(chars).Trim().TrimEnd('.');
         return result.Length == 0 ? "Game" : result;
     }
@@ -132,12 +291,12 @@ public static class IsoSplitterService
         string usbRoot,
         string displayName,
         string gameId,
-        Models.MediaType mediaType,
-        IProgress<double>? progress = null,
+        MediaType mediaType,
+        IProgress<TransferProgress>? progress = null,
         CancellationToken ct = default,
-        IProgress<string>? statusProgress = null)
+        bool verify = false)
     {
-        string folder = mediaType == Models.MediaType.CD ? "CD" : "DVD";
+        string folder = FolderFor(mediaType);
         string targetDir = Path.Combine(usbRoot, folder);
         Directory.CreateDirectory(targetDir);
 
@@ -150,37 +309,43 @@ public static class IsoSplitterService
         if (File.Exists(targetPath))
             throw new IOException($"A file named \"{isoFileName}\" already exists in the {folder} folder.");
 
+        long totalSize = new FileInfo(isoPath).Length;
         bool createdTarget = false;
-
-        var fi = new FileInfo(isoPath);
-        long totalSize = fi.Length;
-
-        statusProgress?.Report($"Copying to /{folder}...");
-
-        var buffer = new byte[BufferSize];
-        long totalBytesRead = 0;
 
         try
         {
-            using var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
-            using var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan);
-            createdTarget = true;
+            var buffer = new byte[BufferSize];
+            long totalBytesRead = 0;
+            using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
 
-            // Pre-allocate to reduce fragmentation
-            output.SetLength(totalSize);
-
-            while (totalBytesRead < totalSize)
+            using (var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
+            using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
             {
-                ct.ThrowIfCancellationRequested();
+                createdTarget = true;
 
-                int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-                if (bytesRead == 0)
-                    throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
+                // Pre-allocate to reduce fragmentation
+                progress?.Report(new TransferProgress(TransferPhase.Allocating, 0, totalSize, 1, 1));
+                output.SetLength(totalSize);
 
-                await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-                totalBytesRead += bytesRead;
-                progress?.Report((double)totalBytesRead / totalSize);
+                while (totalBytesRead < totalSize)
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+                    if (bytesRead == 0)
+                        throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
+
+                    hash?.AppendData(buffer, 0, bytesRead);
+                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                    totalBytesRead += bytesRead;
+                    progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, 1, 1));
+                }
+
+                output.Flush(flushToDisk: true);
             }
+
+            if (hash != null)
+                await VerifyAsync(new[] { targetPath }, hash.GetHashAndReset(), totalSize, progress, ct);
         }
         catch
         {
@@ -194,17 +359,27 @@ public static class IsoSplitterService
         return isoFileName;
     }
 
-    public static void DeleteIso(string usbRoot, string isoFileName, Models.MediaType mediaType)
+    public static string FolderFor(MediaType mediaType) => mediaType == MediaType.CD ? "CD" : "DVD";
+
+    public static string[] ChunkPaths(string outputDir, string gameName, string gameId, int chunkCount)
     {
-        string folder = mediaType == Models.MediaType.CD ? "CD" : "DVD";
+        var paths = new string[chunkCount];
+        for (int i = 0; i < chunkCount; i++)
+            paths[i] = Path.Combine(outputDir, ChunkFileName(gameName, gameId, i));
+        return paths;
+    }
+
+    public static void DeleteIso(string usbRoot, string isoFileName, MediaType mediaType)
+    {
+        string folder = mediaType == MediaType.CD ? "CD" : "DVD";
         string path = Path.Combine(usbRoot, folder, isoFileName);
         if (File.Exists(path))
             File.Delete(path);
     }
 
-    public static void RenameIso(string usbRoot, string oldFileName, string newFileName, Models.MediaType mediaType)
+    public static void RenameIso(string usbRoot, string oldFileName, string newFileName, MediaType mediaType)
     {
-        string folder = mediaType == Models.MediaType.CD ? "CD" : "DVD";
+        string folder = mediaType == MediaType.CD ? "CD" : "DVD";
         string oldPath = Path.Combine(usbRoot, folder, oldFileName);
         string newPath = Path.Combine(usbRoot, folder, newFileName);
         if (!File.Exists(oldPath))
@@ -283,6 +458,32 @@ public static class IsoSplitterService
         {
             return null; // network share etc.
         }
+    }
+
+    /// <summary>File system of the volume holding <paramref name="path"/> ("FAT32", "exFAT", "NTFS"...), or null if unknown.</summary>
+    public static string? GetFileSystem(string path)
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(Path.GetFullPath(path));
+            if (string.IsNullOrEmpty(root)) return null;
+            return new DriveInfo(root).DriveFormat;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Largest single file the target can hold. FAT32 (and anything unknown,
+    /// to stay on the safe side) is limited to 4 GiB - 1; exFAT and NTFS are not.
+    /// </summary>
+    public static long GetMaxFileSize(string path)
+    {
+        string? fs = GetFileSystem(path);
+        bool large = fs != null && (fs.Equals("exFAT", StringComparison.OrdinalIgnoreCase) || fs.Equals("NTFS", StringComparison.OrdinalIgnoreCase));
+        return large ? long.MaxValue : Fat32MaxFileSize;
     }
 
     private static void TryDelete(string path)

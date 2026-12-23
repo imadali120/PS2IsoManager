@@ -39,7 +39,7 @@
             <StackPanel x:Name="DetailContent" Margin="20">
                 <!-- Cover art with glow effect -->
                 <Border Width="210" Height="300" CornerRadius="6"
-                        HorizontalAlignment="Center" Margin="0,10,0,20">
+                        HorizontalAlignment="Center" Margin="0,4,0,16">
                     <Border.Effect>
                         <DropShadowEffect Color="{DynamicResource HighlightColor}" Opacity="0.4" BlurRadius="24"
                                           ShadowDepth="0"/>
@@ -77,42 +77,77 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Game ID:" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"/>
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedGame.GameId}"
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Game ID" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedGame.GameIdText}"
                                    FontFamily="Consolas" Margin="12,4" FontWeight="SemiBold"/>
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Media:" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Media" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"/>
                         <TextBlock Grid.Row="1" Grid.Column="1"
                                    Text="{Binding SelectedGame.Media, Converter={StaticResource MediaTypeConverter}}"
                                    Margin="12,4"/>
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Parts:" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"
-                                   Visibility="{Binding SelectedGame.IsDirectIso, Converter={StaticResource BoolVisConverter}, ConverterParameter=Invert}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedGame.ChunkCount}" Margin="12,4"
-                                   Visibility="{Binding SelectedGame.IsDirectIso, Converter={StaticResource BoolVisConverter}, ConverterParameter=Invert}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Format" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedGame.FormatText}" Margin="12,4"/>
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Format:" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"
-                                   Visibility="{Binding SelectedGame.IsDirectIso, Converter={StaticResource BoolVisConverter}}"/>
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="ISO (direct)" Margin="12,4"
-                                   Visibility="{Binding SelectedGame.IsDirectIso, Converter={StaticResource BoolVisConverter}}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Size" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedGame.SizeText}" Margin="12,4"/>
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="CRC32:" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="UL name CRC" Foreground="{DynamicResource TextDimBrush}" Margin="0,4"
+                                   ToolTip="Part of the UL file names. It is derived from the game name, not a checksum of the data."
                                    Visibility="{Binding SelectedGame.IsDirectIso, Converter={StaticResource BoolVisConverter}, ConverterParameter=Invert}"/>
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedGame.CrcHex}"
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedGame.CrcHex}"
                                    FontFamily="Consolas" Margin="12,4"
                                    Visibility="{Binding SelectedGame.IsDirectIso, Converter={StaticResource BoolVisConverter}, ConverterParameter=Invert}"/>
                     </Grid>
                 </Border>
 
+                <!-- Which artwork is on the drive -->
+                <ItemsControl ItemsSource="{Binding SelectedGame.Art}" HorizontalAlignment="Center" Margin="0,8,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel HorizontalAlignment="Center"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border x:Name="Chip" CornerRadius="3" Padding="6,2" Margin="2"
+                                    Background="{DynamicResource PanelTranslucentBrush}" ToolTip="Not on the drive">
+                                <TextBlock x:Name="ChipText" Text="{Binding Label}" FontSize="10"
+                                           Foreground="{DynamicResource TextVeryDimBrush}"/>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Present}" Value="True">
+                                    <Setter TargetName="Chip" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                    <Setter TargetName="Chip" Property="ToolTip" Value="On the drive"/>
+                                    <Setter TargetName="ChipText" Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                                    <Setter TargetName="ChipText" Property="FontWeight" Value="SemiBold"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
                 <!-- Action buttons -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
-                    <Button Content="Download Art" Command="{Binding DownloadArtCommand}" Margin="4"/>
-                    <Button Content="Rename" Command="{Binding RenameGameCommand}" Margin="4"/>
-                    <Button Content="Delete" Command="{Binding DeleteGameCommand}" Margin="4"
-                            Background="{DynamicResource DangerBrush}"/>
-                </StackPanel>
+                <WrapPanel HorizontalAlignment="Center" Margin="0,14,0,0">
+                    <Button Content="Artwork" Command="{Binding DownloadArtCommand}" Margin="3" Padding="12,8"
+                            ToolTip="Download the cover, disc, background and screenshots for this game"/>
+                    <Button Content="Rename" Command="{Binding RenameGameCommand}" Margin="3" Padding="12,8" ToolTip="F2"/>
+                    <Button Content="{Binding ConvertText}" Command="{Binding ConvertGameCommand}" Margin="3" Padding="12,8"/>
+                    <Button Content="More" Margin="3" Padding="12,8" Style="{DynamicResource QuietButton}" Click="MoreButton_Click">
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Look Up Name" Command="{Binding LookupNameCommand}"/>
+                                <MenuItem Header="Switch CD / DVD" Command="{Binding ChangeMediaCommand}"/>
+                                <MenuItem Header="Open File Location" Command="{Binding OpenLocationCommand}"/>
+                                <Separator/>
+                                <MenuItem Header="Delete..." InputGestureText="Del" Command="{Binding DeleteGameCommand}"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </WrapPanel>
             </StackPanel>
         </ScrollViewer>
     </Grid>

@@ -1,0 +1,153 @@
+<Window x:Class="PS2IsoManager.Views.ImportQueueDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:converters="clr-namespace:PS2IsoManager.Converters"
+        Title="Add Games"
+        Width="900" Height="560" MinWidth="760" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanResizeWithGrip"
+        ShowInTaskbar="False">
+
+    <Window.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolVisConverter"/>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource BackgroundBrush}" CornerRadius="8"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Margin="8">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" Opacity="0.6" BlurRadius="16" ShadowDepth="2"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Header (drag to move) -->
+            <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" CornerRadius="8,8,0,0"
+                    Padding="20,14" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <StackPanel>
+                    <TextBlock Text="Add Games" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SubtitleText" FontSize="12" Margin="0,2,0,0"
+                               Foreground="{DynamicResource TextDimBrush}"
+                               Text="Check the details, then add everything in one go."/>
+                </StackPanel>
+            </Border>
+
+            <!-- Column headings -->
+            <Grid Grid.Row="1" Margin="20,12,36,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="130"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="64"/>
+                    <ColumnDefinition Width="64"/>
+                    <ColumnDefinition Width="84"/>
+                    <ColumnDefinition Width="32"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="GAME ID" FontSize="10" Foreground="{DynamicResource TextVeryDimBrush}"/>
+                <TextBlock Grid.Column="1" Text="NAME SHOWN IN OPL" FontSize="10" Margin="8,0,0,0" Foreground="{DynamicResource TextVeryDimBrush}"/>
+                <TextBlock Grid.Column="2" Text="FORMAT" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource TextVeryDimBrush}"
+                           ToolTip="ISO: one file in the DVD or CD folder. UL: 1 GiB parts listed in ul.cfg, needed for games over 4 GiB on FAT32."/>
+                <TextBlock Grid.Column="3" Text="MEDIA" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource TextVeryDimBrush}"
+                           ToolTip="Whether the original disc was a CD or a DVD. Click to change if the guess is wrong."/>
+                <TextBlock Grid.Column="4" Text="SIZE" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource TextVeryDimBrush}"/>
+            </Grid>
+
+            <!-- Rows -->
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="12,0,4,0">
+                <ItemsControl x:Name="ItemsList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource PanelBrush}" CornerRadius="6" Padding="8" Margin="0,0,8,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="130"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="64"/>
+                                        <ColumnDefinition Width="84"/>
+                                        <ColumnDefinition Width="32"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBox Grid.Column="0" Text="{Binding GameId, UpdateSourceTrigger=PropertyChanged}"
+                                             MaxLength="12" FontFamily="Consolas" CharacterCasing="Upper"
+                                             Background="{DynamicResource BackgroundBrush}"
+                                             ToolTip="The boot file name on the disc, e.g. SLUS_202.65"/>
+
+                                    <TextBox Grid.Column="1" Margin="8,0,0,0"
+                                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                             MaxLength="{Binding NameMaxLength}"
+                                             Background="{DynamicResource BackgroundBrush}"/>
+
+                                    <Button Grid.Column="2" Content="{Binding FormatText}" Style="{DynamicResource ChipButton}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="44"
+                                            Click="FormatButton_Click" ToolTip="Click to switch between ISO and UL"/>
+
+                                    <Button Grid.Column="3" Content="{Binding MediaText}" Style="{DynamicResource ChipButton}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="44"
+                                            Click="MediaButton_Click" ToolTip="Click to switch between CD and DVD"/>
+
+                                    <TextBlock Grid.Column="4" Text="{Binding SizeText}" VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" FontSize="12"
+                                               Foreground="{DynamicResource TextDimBrush}"/>
+
+                                    <Button Grid.Column="5" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                            Style="{DynamicResource LinkButton}" HorizontalAlignment="Right"
+                                            Click="RemoveButton_Click" ToolTip="Remove from this list"/>
+
+                                    <!-- Source file and any problem -->
+                                    <StackPanel Grid.Row="1" Grid.ColumnSpan="6" Orientation="Horizontal" Margin="2,6,0,0">
+                                        <TextBlock Text="{Binding FileName}" FontSize="11" MaxWidth="320"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource TextVeryDimBrush}"/>
+                                        <TextBlock x:Name="MessageText" Text="{Binding Message}" FontSize="11" Margin="12,0,0,0"
+                                                   Foreground="{DynamicResource AccentTextBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasError}" Value="True">
+                                    <Setter TargetName="MessageText" Property="Foreground" Value="{DynamicResource HighlightBrush}"/>
+                                    <Setter TargetName="MessageText" Property="FontWeight" Value="SemiBold"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Footer -->
+            <Border Grid.Row="3" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,8,8" Padding="20,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="TotalsText" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="DriveText" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextDimBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="VerifyCheck" Content="Verify after copying" Margin="0,0,16,0"
+                                  VerticalAlignment="Center" Checked="VerifyCheck_Changed" Unchecked="VerifyCheck_Changed"
+                                  ToolTip="Reads every game back from the drive and compares it with the original. Takes about as long again, and catches faulty drives and cables."/>
+                        <Button Content="Cancel" Click="CancelButton_Click" Margin="0,0,8,0"
+                                Background="{DynamicResource SurfaceBrush}"/>
+                        <Button x:Name="StartButton" Content="Add" Click="StartButton_Click" MinWidth="120"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

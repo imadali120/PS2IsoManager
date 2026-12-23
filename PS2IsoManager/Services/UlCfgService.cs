@@ -138,6 +138,94 @@ public static class UlCfgService
         return true;
     }
 
+    /// <summary>True when the file length is not a whole number of records.</summary>
+    public static bool HasPartialRecord(string ulCfgPath)
+    {
+        return File.Exists(ulCfgPath) && new FileInfo(ulCfgPath).Length % RecordSize != 0;
+    }
+
+    /// <summary>Rewrites the file from its complete records, dropping a damaged tail.</summary>
+    public static void TrimPartialRecord(string ulCfgPath)
+    {
+        WriteRecords(ulCfgPath, ReadRecords(ulCfgPath));
+    }
+
+    /// <summary>Removes later records that repeat an earlier ID and name. Returns how many were removed.</summary>
+    public static int RemoveDuplicates(string ulCfgPath)
+    {
+        var records = ReadRecords(ulCfgPath);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int before = records.Count;
+        records.RemoveAll(r =>
+        {
+            var e = ParseRecord(r);
+            return !seen.Add(e.GameId.ToUpperInvariant() + "\n" + e.DisplayName);
+        });
+        if (records.Count != before)
+            WriteRecords(ulCfgPath, records);
+        return before - records.Count;
+    }
+
+    /// <summary>Sets the number of parts recorded for a game. Returns false if it is not listed.</summary>
+    public static bool SetChunkCount(string ulCfgPath, string gameId, string displayName, byte chunkCount)
+    {
+        var records = ReadRecords(ulCfgPath);
+        int index = records.FindIndex(r => Matches(r, gameId, displayName));
+        if (index < 0)
+            return false;
+
+        records[index][0x2F] = chunkCount;
+        WriteRecords(ulCfgPath, records);
+        return true;
+    }
+
+    /// <summary>Changes the CD/DVD flag of a game. Returns false if it is not listed.</summary>
+    public static bool SetMedia(string ulCfgPath, string gameId, string displayName, MediaType media)
+    {
+        var records = ReadRecords(ulCfgPath);
+        int index = records.FindIndex(r => Matches(r, gameId, displayName));
+        if (index < 0)
+            return false;
+
+        records[index][0x30] = (byte)media;
+        WriteRecords(ulCfgPath, records);
+        return true;
+    }
+
+    private static readonly object BackupLock = new();
+    private static HashSet<string>? _backedUpInScope;
+
+    /// <summary>
+    /// Copies ul.cfg to ul.cfg.bak (overwriting an older backup). Inside a
+    /// <see cref="BeginBackupScope"/> only the first call per file copies, so
+    /// the backup stays the file as it was before a run of several repairs.
+    /// </summary>
+    public static void Backup(string ulCfgPath)
+    {
+        lock (BackupLock)
+        {
+            if (_backedUpInScope != null && !_backedUpInScope.Add(Path.GetFullPath(ulCfgPath)))
+                return;
+            if (File.Exists(ulCfgPath))
+                File.Copy(ulCfgPath, ulCfgPath + ".bak", overwrite: true);
+        }
+    }
+
+    /// <summary>Until disposed, each ul.cfg is backed up at most once.</summary>
+    public static IDisposable BeginBackupScope()
+    {
+        lock (BackupLock) _backedUpInScope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return new BackupScope();
+    }
+
+    private sealed class BackupScope : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (BackupLock) _backedUpInScope = null;
+        }
+    }
+
     private static void WriteName(byte[] record, string displayName)
     {
         Array.Clear(record, 0, NameSize);

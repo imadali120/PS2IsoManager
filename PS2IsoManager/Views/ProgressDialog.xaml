@@ -1,8 +1,8 @@
 <Window x:Class="PS2IsoManager.Views.ProgressDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Processing..."
-        Width="420" Height="180"
+        Title="Working..."
+        Width="520" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None" AllowsTransparency="True"
         Background="Transparent"
@@ -16,30 +16,62 @@
             <DropShadowEffect Color="Black" Opacity="0.6" BlurRadius="16" ShadowDepth="2"/>
         </Border.Effect>
 
-        <Grid Margin="24,20">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
+        <StackPanel Margin="24,20">
+            <!-- Which item of how many -->
+            <TextBlock x:Name="CounterText" Text="" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource AccentTextBrush}" Margin="0,0,0,4"/>
 
-            <TextBlock x:Name="MessageText" Grid.Row="0" Text="Splitting ISO..."
+            <TextBlock x:Name="MessageText" Text="Working..."
                        FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
-                       Margin="0,0,0,12"/>
+                       TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
 
-            <ProgressBar x:Name="Progress" Grid.Row="1" Height="8"
-                         Minimum="0" Maximum="100" Value="0"
-                         Margin="0,0,0,8"/>
+            <TextBlock x:Name="PhaseText" Text="Preparing..."
+                       FontSize="12" Foreground="{DynamicResource TextDimBrush}" Margin="0,0,0,12"/>
 
-            <TextBlock x:Name="PercentText" Grid.Row="2" Text="0%"
-                       FontSize="12" Foreground="{DynamicResource TextDimBrush}"
-                       HorizontalAlignment="Right"/>
+            <!-- Current item -->
+            <ProgressBar x:Name="Progress" Height="8" Minimum="0" Maximum="1" Value="0"/>
+            <Grid Margin="0,6,0,0">
+                <TextBlock x:Name="BytesText" Text="" FontSize="12"
+                           Foreground="{DynamicResource TextDimBrush}" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="PercentText" Text="0%" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Right"/>
+            </Grid>
 
-            <Button x:Name="CancelButton" Grid.Row="3" Content="Cancel"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+            <!-- Whole batch (only shown for more than one item) -->
+            <StackPanel x:Name="OverallPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                <ProgressBar x:Name="OverallProgress" Height="4" Minimum="0" Maximum="1" Value="0"
+                             Foreground="{DynamicResource AccentTextBrush}"/>
+                <TextBlock x:Name="OverallText" Text="" FontSize="11"
+                           Foreground="{DynamicResource TextVeryDimBrush}" Margin="0,4,0,0"/>
+            </StackPanel>
+
+            <!-- Speed / time -->
+            <Border Background="{DynamicResource PanelBrush}" CornerRadius="6" Padding="12,8" Margin="0,14,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="SPEED" FontSize="10" Foreground="{DynamicResource TextVeryDimBrush}"/>
+                        <TextBlock x:Name="SpeedText" Text="–" FontSize="14" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="TIME LEFT" FontSize="10" Foreground="{DynamicResource TextVeryDimBrush}"/>
+                        <TextBlock x:Name="EtaText" Text="–" FontSize="14" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="ELAPSED" FontSize="10" Foreground="{DynamicResource TextVeryDimBrush}"/>
+                        <TextBlock x:Name="ElapsedText" Text="0:00" FontSize="14" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Button x:Name="CancelButton" Content="Cancel"
+                    HorizontalAlignment="Right" Margin="0,16,0,0"
                     Padding="16,6" Click="CancelButton_Click"
                     Background="{DynamicResource DangerBrush}"/>
-        </Grid>
+        </StackPanel>
     </Border>
 </Window>

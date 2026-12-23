@@ -50,9 +50,23 @@ public partial class MainWindow : Window
         Close();
     }
 
-    private void ThemeButton_Click(object sender, RoutedEventArgs e)
+    public static readonly RoutedCommand FocusSearchCommand = new();
+
+    private void FocusSearch_Executed(object sender, ExecutedRoutedEventArgs e)
     {
-        ThemeMenu.IsOpen = true;
+        GameList.FocusSearch();
+    }
+
+    /// <summary>Opens the drop-down menu attached to a toolbar button.</summary>
+    private void MenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { ContextMenu: { } menu } button)
+        {
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.DataContext = DataContext;
+            menu.IsOpen = true;
+        }
     }
 
     private void ThemeMenuItem_Click(object sender, RoutedEventArgs e)
@@ -79,19 +93,14 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private async void Window_Drop(object sender, DragEventArgs e)
+    private void Window_Drop(object sender, DragEventArgs e)
     {
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
 
         var files = (string[])e.Data.GetData(DataFormats.FileDrop);
         if (files == null) return;
 
-        var vm = DataContext as MainViewModel;
-        if (vm == null || string.IsNullOrEmpty(vm.UsbPath)) return;
-
-        foreach (var file in files.Where(f => f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)))
-        {
-            await vm.AddSingleGame(file);
-        }
+        if (DataContext is MainViewModel vm)
+            _ = vm.AddGamesAsync(files);
     }
 }
