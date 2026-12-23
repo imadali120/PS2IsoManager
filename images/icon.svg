@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="tile" x1="0%" y1="0%" x2="78%" y2="100%">
+      <stop stop-color="#0F3460"/>
+      <stop offset=".58" stop-color="#16213E"/>
+      <stop offset="1" stop-color="#1A1A2E"/>
+    </linearGradient>
+    <linearGradient id="disc" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop stop-color="#61DDF5"/>
+      <stop offset=".4" stop-color="#E0E0E0"/>
+      <stop offset=".64" stop-color="#E0E0E0"/>
+      <stop offset="1" stop-color="#61DDF5"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#tile)"/>
+  <path fill="url(#disc)" fill-rule="evenodd" d="
+    M214.657 104 H160 V160 H104 V214.657
+    A96 96 0 1 1 214.657 104 Z
+    M144 120 A24 24 0 1 0 96 120 A24 24 0 1 0 144 120 Z"/>
+  <path fill="#61DDF5" d="
+    M24 120 A96 96 0 0 1 52.118 52.118 L103.029 103.029 A24 24 0 0 0 96 120 Z"/>
+  <rect x="176" y="120" width="40" height="40" rx="8" fill="#E94560"/>
+  <rect x="120" y="176" width="40" height="40" rx="8" fill="#E94560"/>
+  <rect x="192" y="192" width="32" height="32" rx="8" fill="#E94560"/>
+</svg>

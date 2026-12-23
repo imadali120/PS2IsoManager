@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <Resource Include="app-icon.ico"/>
+    <Resource Include="app-icon.png"/>
   </ItemGroup>
 
 </Project>

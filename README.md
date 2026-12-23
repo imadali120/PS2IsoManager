@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/banner.svg" alt="PS2 ISO Manager" width="600"/>
+  <img src="images/banner.svg" alt="PS2 ISO Manager" width="720"/>
 </p>
 
 <p align="center">

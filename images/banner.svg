@@ -1,52 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 150">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" font-family="Segoe UI, Inter, Arial, sans-serif" role="img" aria-label="PS2 ISO Manager — Games on USB for Open PS2 Loader, done right">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#1A1A2E"/>
-      <stop offset="100%" style="stop-color:#16213E"/>
-    </linearGradient>
-    <radialGradient id="disc" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" style="stop-color:#0F3460"/>
-      <stop offset="30%" style="stop-color:#E94560"/>
-      <stop offset="50%" style="stop-color:#0F3460"/>
-      <stop offset="100%" style="stop-color:#16213E"/>
+    <radialGradient id="field" cx="14%" cy="30%" r="85%">
+      <stop stop-color="#0F3460"/>
+      <stop offset=".5" stop-color="#16213E"/>
+      <stop offset="1" stop-color="#1A1A2E"/>
     </radialGradient>
-    <filter id="glow">
-      <feGaussianBlur stdDeviation="2" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
+    <linearGradient id="disc" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop stop-color="#61DDF5"/>
+      <stop offset=".4" stop-color="#E0E0E0"/>
+      <stop offset=".64" stop-color="#E0E0E0"/>
+      <stop offset="1" stop-color="#61DDF5"/>
+    </linearGradient>
   </defs>
+  <rect width="1200" height="300" rx="28" fill="url(#field)"/>
 
-  <!-- Background -->
-  <rect width="600" height="150" rx="12" fill="url(#bg)"/>
-  <rect x="1" y="1" width="598" height="148" rx="11" fill="none" stroke="#2A2A4A" stroke-width="1"/>
+  <rect x="1140" y="20" width="40" height="40" rx="8" fill="#61DDF5" opacity=".12"/>
+  <rect x="1084" y="20" width="40" height="40" rx="8" fill="#61DDF5" opacity=".06"/>
+  <rect x="1140" y="76" width="40" height="40" rx="8" fill="#61DDF5" opacity=".06"/>
+  <rect x="20" y="240" width="40" height="40" rx="8" fill="#61DDF5" opacity=".12"/>
+  <rect x="20" y="184" width="40" height="40" rx="8" fill="#61DDF5" opacity=".06"/>
+  <rect x="76" y="240" width="40" height="40" rx="8" fill="#61DDF5" opacity=".06"/>
 
-  <!-- PS2 Disc Icon -->
-  <circle cx="75" cy="75" r="32" fill="url(#disc)" filter="url(#glow)"/>
-  <circle cx="75" cy="75" r="8" fill="#1A1A2E"/>
-  <circle cx="75" cy="75" r="32" fill="none" stroke="#2A2A4A" stroke-width="0.5"/>
+  <path transform="translate(68 26)" fill="url(#disc)" fill-rule="evenodd" d="
+    M214.657 104 H160 V160 H104 V214.657
+    A96 96 0 1 1 214.657 104 Z
+    M144 120 A24 24 0 1 0 96 120 A24 24 0 1 0 144 120 Z"/>
+  <path transform="translate(68 26)" fill="#61DDF5" d="
+    M24 120 A96 96 0 0 1 52.118 52.118 L103.029 103.029 A24 24 0 0 0 96 120 Z"/>
+  <rect x="244" y="146" width="40" height="40" rx="8" fill="#E94560"/>
+  <rect x="188" y="202" width="40" height="40" rx="8" fill="#E94560"/>
+  <rect x="260" y="218" width="32" height="32" rx="8" fill="#E94560"/>
 
-  <!-- Title -->
-  <text x="130" y="65" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#E0E0E0">PS2 ISO Manager</text>
-
-  <!-- Subtitle -->
-  <text x="130" y="95" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#8888AA">Split PS2 ISOs for OPL/USBExtreme</text>
-
-  <!-- Accent line -->
-  <rect x="130" y="105" width="60" height="3" rx="1.5" fill="#E94560"/>
-
-  <!-- Tags -->
-  <rect x="130" y="118" width="50" height="20" rx="4" fill="#0F3460"/>
-  <text x="155" y="132" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#88AADD" text-anchor="middle">.NET 8</text>
-
-  <rect x="188" y="118" width="40" height="20" rx="4" fill="#0F3460"/>
-  <text x="208" y="132" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#88AADD" text-anchor="middle">WPF</text>
-
-  <rect x="236" y="118" width="52" height="20" rx="4" fill="#0F3460"/>
-  <text x="262" y="132" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#88AADD" text-anchor="middle">MVVM</text>
-
-  <rect x="296" y="118" width="75" height="20" rx="4" fill="#0F3460"/>
-  <text x="333" y="132" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#88AADD" text-anchor="middle">Open Source</text>
+  <text x="346" y="151" fill="#E0E0E0" font-size="96" font-weight="700" letter-spacing="-3" textLength="744" lengthAdjust="spacingAndGlyphs">PS2 <tspan fill="#61DDF5">ISO</tspan> Manager</text>
+  <text x="352" y="222" fill="#E0E0E0" font-size="35" opacity=".9" textLength="738" lengthAdjust="spacingAndGlyphs">Games on USB for Open PS2 Loader, done right</text>
 </svg>

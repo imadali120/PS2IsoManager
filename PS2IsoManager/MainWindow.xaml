@@ -53,16 +53,8 @@
                     MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid>
                     <StackPanel Orientation="Horizontal" Margin="12,0">
-                        <Ellipse Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center">
-                            <Ellipse.Fill>
-                                <RadialGradientBrush>
-                                    <GradientStop Color="{DynamicResource AccentColor}" Offset="0"/>
-                                    <GradientStop Color="{DynamicResource HighlightColor}" Offset="0.3"/>
-                                    <GradientStop Color="{DynamicResource AccentColor}" Offset="0.5"/>
-                                    <GradientStop Color="{DynamicResource PanelColor}" Offset="1"/>
-                                </RadialGradientBrush>
-                            </Ellipse.Fill>
-                        </Ellipse>
+                        <Image Source="app-icon.png" Width="20" Height="20" Margin="0,0,8,0" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
                         <TextBlock Text="PS2 ISO Manager" VerticalAlignment="Center"
                                    FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                     </StackPanel>
