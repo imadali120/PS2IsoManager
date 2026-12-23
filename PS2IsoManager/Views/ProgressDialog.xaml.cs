@@ -5,6 +5,7 @@ namespace PS2IsoManager.Views;
 public partial class ProgressDialog : Window
 {
     private readonly CancellationTokenSource _cts = new();
+    private bool _finished;
 
     public ProgressDialog()
     {
@@ -30,16 +31,34 @@ public partial class ProgressDialog : Window
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
+        RequestCancel();
+    }
+
+    private void RequestCancel()
+    {
         _cts.Cancel();
         CancelButton.IsEnabled = false;
         CancelButton.Content = "Cancelling...";
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        // Alt+F4 while work is still running: cancel the work and stay open
+        // until it has actually stopped, otherwise it keeps writing unseen.
+        if (!_finished)
+        {
+            e.Cancel = true;
+            if (!_cts.IsCancellationRequested)
+                RequestCancel();
+        }
+        base.OnClosing(e);
     }
 
     public void CloseDialog()
     {
         Dispatcher.Invoke(() =>
         {
-            DialogResult = !_cts.IsCancellationRequested;
+            _finished = true;
             Close();
         });
     }

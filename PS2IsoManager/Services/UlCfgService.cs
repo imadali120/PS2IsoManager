@@ -34,10 +34,10 @@ public static class UlCfgService
             return null;
 
         // 0x00: 32 bytes display name (ASCII, null-padded)
-        string displayName = System.Text.Encoding.ASCII.GetString(data, offset, 32).TrimEnd('\0');
+        string displayName = ReadCString(data, offset, 32);
 
         // 0x20: 15 bytes "ul." + Game ID (null-padded)
-        string idField = System.Text.Encoding.ASCII.GetString(data, offset + 0x20, 15).TrimEnd('\0');
+        string idField = ReadCString(data, offset + 0x20, 15);
         string gameId = idField.StartsWith("ul.") ? idField.Substring(3) : idField;
 
         // 0x2F: 1 byte chunk count
@@ -56,14 +56,27 @@ public static class UlCfgService
         };
     }
 
+    private static string ReadCString(byte[] data, int offset, int maxLength)
+    {
+        int length = Array.IndexOf(data, (byte)0, offset, maxLength) - offset;
+        if (length < 0) length = maxLength;
+        return System.Text.Encoding.ASCII.GetString(data, offset, length);
+    }
+
     public static void WriteAll(string ulCfgPath, List<GameEntry> entries)
     {
-        using var fs = new FileStream(ulCfgPath, FileMode.Create, FileAccess.Write);
-        foreach (var entry in entries)
+        // Write to a temp file first so a failure mid-write (USB pulled, disk
+        // full) cannot leave a truncated ul.cfg that hides every game.
+        string tempPath = ulCfgPath + ".tmp";
+        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
         {
-            var record = BuildRecord(entry);
-            fs.Write(record, 0, record.Length);
+            foreach (var entry in entries)
+            {
+                var record = BuildRecord(entry);
+                fs.Write(record, 0, record.Length);
+            }
         }
+        File.Move(tempPath, ulCfgPath, overwrite: true);
     }
 
     public static void AppendEntry(string ulCfgPath, GameEntry entry)
@@ -76,14 +89,14 @@ public static class UlCfgService
     public static void DeleteEntry(string ulCfgPath, string gameId)
     {
         var entries = ReadAll(ulCfgPath);
-        entries.RemoveAll(e => e.GameId == gameId);
+        entries.RemoveAll(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase));
         WriteAll(ulCfgPath, entries);
     }
 
     public static void RenameEntry(string ulCfgPath, string gameId, string newName)
     {
         var entries = ReadAll(ulCfgPath);
-        var entry = entries.Find(e => e.GameId == gameId);
+        var entry = entries.Find(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase));
         if (entry != null)
         {
             entry.DisplayName = newName;

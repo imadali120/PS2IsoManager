@@ -33,7 +33,8 @@ No more hunting for ancient, sketchy USBUtil downloads. This is open-source, bui
 ## Features
 
 - **Split PS2 ISOs** into 1 GiB chunks in OPL/USBExtreme format
-- **Auto-detect Game ID** by reading SYSTEM.CNF from the ISO (ISO9660 parsing)
+- **Direct ISO copy** to `DVD/` or `CD/` for ISOs under 4 GB — or tick **Always use UL format** to split every game like USBUtil does
+- **Auto-detect Game ID** by reading SYSTEM.CNF from the ISO (ISO9660 parsing), including modded discs that boot a non-standard executable
 - **ul.cfg management** — add, delete, and rename games with proper binary record handling
 - **Cover art download** from the [ps2-covers](https://github.com/xlenore/ps2-covers) GitHub archive
 - **4 selectable themes** — OPL Dark, Midnight, Light, and Cosmic — switch at runtime, persisted across sessions
@@ -62,8 +63,8 @@ dotnet run --project PS2IsoManager
 2. **Add Game** — Pick a PS2 `.iso` file. The app will:
    - Extract the Game ID from `SYSTEM.CNF` automatically
    - Ask you for a display name (max 32 characters)
-   - Split the ISO into 1 GiB chunks with a progress bar
-   - Register the game in `ul.cfg`
+   - Copy the ISO to `DVD/` or `CD/` if it is under 4 GB, otherwise split it into 1 GiB chunks and register it in `ul.cfg`
+   - With **Always use UL format** ticked, every game is split and registered in `ul.cfg`, whatever its size
 3. **Download Art** — Fetches cover art and saves it to `ART/{GAME_ID}_COV.jpg` (OPL format)
 4. **Rename / Delete** — Right from the detail panel or keyboard shortcuts
 5. **Plug USB into PS2** — Boot OPL, your games show up
@@ -113,6 +114,8 @@ BOOT2 = cdrom0:\SLUS_202.65;1
                  ^^^^^^^^^^^
                  Game ID extracted
 ```
+
+Modded and homebrew discs often boot something else, e.g. `BOOT2 = cdrom0:\MYHACK.ELF;1`. In that case the boot file name itself (`MYHACK.ELF`) is used as the ID, which is what OPL needs to start the game. If no ID can be read at all you can type one in, or — for a direct ISO copy — leave it empty and let OPL read it from the disc.
 
 ## Project Structure
 

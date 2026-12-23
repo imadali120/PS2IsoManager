@@ -8,6 +8,7 @@ public static class Iso9660Reader
 {
     private const int SectorSize = 2048;
     private const int PvdSector = 16;
+    public const int MaxGameIdLength = 12;
 
     public static string? ExtractGameId(string isoPath)
     {
@@ -59,7 +60,7 @@ public static class Iso9660Reader
                         int fileSize = BitConverter.ToInt32(rootDir, offset + 10);
 
                         fs.Seek((long)fileLba * SectorSize, SeekOrigin.Begin);
-                        var cnfData = reader.ReadBytes(Math.Min(fileSize, 1024));
+                        var cnfData = reader.ReadBytes(Math.Clamp(fileSize, 0, 4096));
                         string cnfText = Encoding.ASCII.GetString(cnfData);
 
                         return ParseGameIdFromCnf(cnfText);
@@ -88,7 +89,39 @@ public static class Iso9660Reader
 
         // Fallback: try to find a game ID pattern anywhere
         match = Regex.Match(cnfText, @"([A-Z]{4}[_-]\d{3}\.\d{2})", RegexOptions.IgnoreCase);
-        return match.Success ? match.Groups[1].Value.ToUpperInvariant() : null;
+        if (match.Success)
+            return match.Groups[1].Value.ToUpperInvariant();
+
+        // Modded / homebrew discs often boot a non-standard executable
+        // (e.g. BOOT2 = cdrom0:\MYHACK.ELF;1). OPL only needs the boot file
+        // name, so use it as the ID the same way USBUtil does.
+        match = Regex.Match(cnfText, @"BOOT2?\s*=\s*([^\r\n;]+)", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            string bootPath = match.Groups[1].Value.Trim();
+            int sep = bootPath.LastIndexOfAny(new[] { '\\', '/', ':' });
+            string bootFile = (sep >= 0 ? bootPath.Substring(sep + 1) : bootPath).Trim();
+            if (IsUsableGameId(bootFile))
+                return bootFile.ToUpperInvariant();
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The ul.cfg startup field holds "ul." + ID in 15 bytes, so an ID can be
+    /// at most 12 ASCII characters and must be usable in a file name.
+    /// </summary>
+    public static bool IsUsableGameId(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Length > MaxGameIdLength)
+            return false;
+        foreach (char c in id)
+        {
+            if (c <= 0x20 || c > 0x7E || Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0)
+                return false;
+        }
+        return true;
     }
 
     public static Models.MediaType DetectMediaType(string isoPath)

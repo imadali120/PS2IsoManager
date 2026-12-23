@@ -24,6 +24,9 @@ public class CoverArtService
 
     public static async Task<string?> DownloadCoverAsync(string gameId, string outputDir, IProgress<string>? status = null, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(gameId))
+            return null;
+
         string artDir = Path.Combine(outputDir, "ART");
         Directory.CreateDirectory(artDir);
 
@@ -106,14 +109,28 @@ public class CoverArtService
             await File.WriteAllBytesAsync(savePath, bytes, ct);
             return savePath;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            TryDelete(savePath);
+            throw;
+        }
         catch
         {
+            TryDelete(savePath);
             return null;
         }
     }
 
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+
     public static string? FindExistingCover(string gameId, string outputDir)
     {
+        if (string.IsNullOrWhiteSpace(gameId))
+            return null;
+
         string artDir = Path.Combine(outputDir, "ART");
         if (!Directory.Exists(artDir))
             return null;

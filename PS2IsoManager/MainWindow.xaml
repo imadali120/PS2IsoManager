@@ -82,6 +82,10 @@
                             Margin="0,0,6,0" ToolTip="Add a PS2 ISO"/>
                     <Button Content="Refresh (F5)" Command="{Binding RefreshCommand}"
                             Margin="0,0,6,0"/>
+                    <CheckBox Content="Always use UL format" IsChecked="{Binding PreferUlFormat}"
+                              VerticalAlignment="Center" Margin="6,0,6,0"
+                              Foreground="{DynamicResource TextBrush}"
+                              ToolTip="Split every game into UL (USBExtreme) chunks, like USBUtil. When off, ISOs under 4 GB are copied as-is to the DVD/CD folder."/>
 
                     <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
 
