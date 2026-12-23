@@ -52,8 +52,8 @@ public class MainViewModel : ViewModelBase
         DownloadCoversCommand = new RelayCommand(() => DownloadMissingArt(new[] { ArtType.Cover }), () => !IsBusy && Games.Count > 0);
         DownloadAllArtCommand = new RelayCommand(() => DownloadMissingArt(ArtService.AllTypes), () => !IsBusy && Games.Count > 0);
         VerifyLibraryCommand = new RelayCommand(VerifyLibrary, () => !IsBusy && HasUsbPath);
-        CheckAllDataCommand = new RelayCommand(() => CheckGameData(Games.ToList(), askFirst: true), () => !IsBusy && !IsLoading && Games.Count > 0);
-        CheckGameDataCommand = new RelayCommand(() => { if (SelectedGame != null) CheckGameData(new[] { SelectedGame }, askFirst: false); }, () => CanChangeGame);
+        CheckAllDataCommand = new RelayCommand(() => CheckGameData(Games.ToList(), askFirst: true), () => SaveChecksums && !IsBusy && !IsLoading && Games.Count > 0);
+        CheckGameDataCommand = new RelayCommand(() => { if (SelectedGame != null) CheckGameData(new[] { SelectedGame }, askFirst: false); }, () => SaveChecksums && CanChangeGame);
         UpdateTitlesCommand = new RelayCommand(UpdateTitles, () => !IsBusy);
         CancelBackgroundCommand = new RelayCommand(() => _backgroundCts?.Cancel(), () => CanCancelBackground);
         SetSortCommand = new RelayCommand(p => SortMode = p as string ?? "Name");
@@ -202,6 +202,23 @@ public class MainViewModel : ViewModelBase
             _settings.VerifyAfterTransfer = value;
             _settings.Save();
             OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// Off: no checksums are saved or compared, and Check Game Data is
+    /// unavailable. Checksums already on the drive are left alone.
+    /// </summary>
+    public bool SaveChecksums
+    {
+        get => _settings.SaveChecksums;
+        set
+        {
+            if (_settings.SaveChecksums == value) return;
+            _settings.SaveChecksums = value;
+            _settings.Save();
+            OnPropertyChanged();
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 
@@ -551,6 +568,7 @@ public class MainViewModel : ViewModelBase
     private void RunImport(List<ImportItem> items, string usb, bool verify)
     {
         var added = new List<GameEntryViewModel>();
+        bool checksums = SaveChecksums;
 
         IsBusy = true;
         BatchOutcome outcome;
@@ -616,7 +634,7 @@ public class MainViewModel : ViewModelBase
 
                     // Saved under the ID the library will show for it, so a
                     // later data check finds it.
-                    if (hashes.TryGetValue(item, out var hash))
+                    if (checksums && hashes.TryGetValue(item, out var hash))
                         ChecksumStore.Record(usb, entry.GameId, item.SizeBytes, hash);
 
                     var vm = new GameEntryViewModel(entry);
@@ -965,6 +983,7 @@ public class MainViewModel : ViewModelBase
             return;
 
         byte[]? sourceHash = null;
+        bool checksums = SaveChecksums;
         IsBusy = true;
         BatchOutcome outcome;
         try
@@ -972,7 +991,7 @@ public class MainViewModel : ViewModelBase
             outcome = RunBatch(new[] { game },
                 title: g => g.DisplayName, bytes: _ => size, action: _ => "Joining", verify,
                 work: (_, progress, ct) => IsoSplitterService.JoinAsync(parts, target, progress, ct, verify,
-                    h => { StopIfDamaged(usb, id, size, h); sourceHash = h; }),
+                    h => { if (checksums) { StopIfDamaged(usb, id, size, h); sourceHash = h; } }),
                 onDone: _ =>
                 {
                     if (sourceHash != null) ChecksumStore.RecordIfAbsent(usb, id, size, sourceHash);
@@ -1046,6 +1065,7 @@ public class MainViewModel : ViewModelBase
 
         byte chunkCount = 0;
         byte[]? sourceHash = null;
+        bool checksums = SaveChecksums;
         var media = game.Media;
 
         IsBusy = true;
@@ -1057,7 +1077,7 @@ public class MainViewModel : ViewModelBase
                 work: async (_, progress, ct) =>
                 {
                     chunkCount = await IsoSplitterService.SplitAsync(source, usb, name, id, progress, ct, verify,
-                        h => { StopIfDamaged(usb, game.GameId, size, h); sourceHash = h; });
+                        h => { if (checksums) { StopIfDamaged(usb, game.GameId, size, h); sourceHash = h; } });
                 },
                 onDone: _ =>
                 {

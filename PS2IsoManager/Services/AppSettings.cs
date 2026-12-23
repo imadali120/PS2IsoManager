@@ -11,6 +11,8 @@ public class AppSettings
     public string FormatMode { get; set; } = "Auto";
     public bool VerifyAfterTransfer { get; set; } = true;
     public bool LookupGameNames { get; set; } = true;
+    /// <summary>Keep a SHA-256 checksum of every game on the drive, for Check Game Data.</summary>
+    public bool SaveChecksums { get; set; } = true;
     public string SortMode { get; set; } = "Name";
 
     // PS2ISOMANAGER_DATA overrides the folder (portable use, testing).

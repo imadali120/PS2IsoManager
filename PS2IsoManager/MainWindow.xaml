@@ -118,6 +118,8 @@
                                     <Separator/>
                                     <MenuItem Header="Verify games after copying" IsCheckable="True"
                                               IsChecked="{Binding VerifyAfterTransfer, Mode=TwoWay}"/>
+                                    <MenuItem Header="Save checksums for Check Game Data" IsCheckable="True"
+                                              IsChecked="{Binding SaveChecksums, Mode=TwoWay}"/>
                                     <MenuItem Header="Look up game names from the ID" IsCheckable="True"
                                               IsChecked="{Binding LookupGameNames, Mode=TwoWay}"/>
                                     <MenuItem Header="Update the Game Name List" Command="{Binding UpdateTitlesCommand}"/>

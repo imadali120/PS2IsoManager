@@ -110,6 +110,8 @@ Flash drives can lose data over time, and FAT32 has no protection against it. Wh
 
 The checksum is that of the game's ISO data, so it stays valid when a game is renamed or converted between UL and ISO. Converting a game that no longer matches is refused.
 
+Checksums are optional: untick **Tools → Save checksums for Check Game Data** and the app saves and compares none, and leaves any that are already on the drive alone.
+
 No software can guarantee a drive never corrupts a game. What this gives you is certainty that the copy was correct when it was written, and a way to find out later if it no longer is. Always eject the drive in Windows before unplugging it.
 
 ## How It Works
