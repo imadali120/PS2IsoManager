@@ -751,7 +751,7 @@ public class MainViewModel : ViewModelBase
             : "This will remove the ul.cfg entry and all chunk files.";
         string idText = game.GameId.Length > 0 ? $" ({game.GameId})" : "";
 
-        var result = MessageBox.Show(
+        var result = MessageDialog.Show(
             $"Delete \"{game.DisplayName}\"{idText}?\n\n{deleteDetail}",
             "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning);
 
@@ -975,7 +975,7 @@ public class MainViewModel : ViewModelBase
         string isoName = IsoSplitterService.BuildIsoFileName(id, name);
         string target = Path.Combine(usb, folder, isoName);
 
-        if (MessageBox.Show(
+        if (MessageDialog.Show(
                 $"Convert \"{name}\" to a single ISO in the {folder} folder?\n\n" +
                 $"This needs {LibraryVerifier.FormatSize(size)} of free space while it runs. " +
                 "The UL parts are only removed after the ISO has been written" + (verify ? " and verified." : "."),
@@ -1056,7 +1056,7 @@ public class MainViewModel : ViewModelBase
         DateTime sourceWritten = sourceInfo.LastWriteTimeUtc;
         if (!HasRoomFor(usb, size)) return;
 
-        if (MessageBox.Show(
+        if (MessageDialog.Show(
                 $"Convert \"{name}\" to UL format (1 GiB parts)?\n\n" +
                 $"This needs {LibraryVerifier.FormatSize(size)} of free space while it runs. " +
                 "The ISO is only removed after the parts have been written" + (verify ? " and verified." : "."),
@@ -1116,7 +1116,7 @@ public class MainViewModel : ViewModelBase
         long? free = IsoSplitterService.GetFreeSpace(usb);
         if (free == null || free >= needed) return true;
 
-        MessageBox.Show(
+        MessageDialog.Show(
             $"Not enough free space on the target drive.\n\nNeeded: {LibraryVerifier.FormatSize(needed)}\nAvailable: {LibraryVerifier.FormatSize(free.Value)}",
             "Not Enough Space", MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
@@ -1301,7 +1301,7 @@ public class MainViewModel : ViewModelBase
         string usb = UsbPath;
         long total = games.Sum(g => g.SizeBytes);
 
-        if (askFirst && MessageBox.Show(
+        if (askFirst && MessageDialog.Show(
                 $"Read all {games.Count} game(s), {LibraryVerifier.FormatSize(total)}, and compare them with their saved checksums?\n\n" +
                 "This finds data that has gone bad on the drive since a game was added. It changes nothing on the drive " +
                 "except saving a checksum for games that do not have one yet. On a USB 2.0 stick, expect up to a minute per GiB.",
@@ -1369,12 +1369,12 @@ public class MainViewModel : ViewModelBase
         StatusText = string.Join(" · ", status);
 
         bool bad = damaged.Count > 0 || outcome.Failures.Count > 0;
-        MessageBox.Show(text.ToString(), "Check Game Data", MessageBoxButton.OK, bad ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        MessageDialog.Show(text.ToString().Replace("\n\n\n", "\n\n"), "Check Game Data", MessageBoxButton.OK, bad ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 
     private static void ShowError(string message)
     {
-        MessageBox.Show(message, "PS2 ISO Manager", MessageBoxButton.OK, MessageBoxImage.Error);
+        MessageDialog.Show(message, "PS2 ISO Manager", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }
 

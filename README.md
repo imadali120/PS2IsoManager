@@ -190,6 +190,7 @@ PS2IsoManager/
 │   ├── ImportQueueDialog.xaml    # Editable list of games about to be added
 │   ├── ProgressDialog.xaml       # Speed, time left, per-game and overall progress
 │   ├── VerifyDialog.xaml         # Findings and repairs
+│   ├── MessageDialog.cs          # Themed message, warning, error and yes/no dialogs
 │   └── InputDialog.cs            # Small themed text prompt
 ├── Converters/                   # WPF value converters
 ├── Resources/Themes/

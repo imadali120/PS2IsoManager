@@ -143,7 +143,7 @@ public partial class VerifyDialog : Window
         if (deleting.Count > 0)
         {
             string list = string.Join("\n", deleting.Select(r => "• " + r.Issue.RepairText));
-            if (MessageBox.Show(this,
+            if (MessageDialog.Show(this,
                     $"{deleting.Count} of the selected repairs delete files from the drive. This cannot be undone.\n\n{list}\n\nContinue?",
                     "Verify Library", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;

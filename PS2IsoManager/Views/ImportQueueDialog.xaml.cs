@@ -171,7 +171,7 @@ public partial class ImportQueueDialog : Window
         var missing = Items.Where(i => !File.Exists(i.SourcePath)).ToList();
         if (missing.Count > 0)
         {
-            MessageBox.Show(this, "These files are no longer there:\n\n" + string.Join("\n", missing.Select(i => i.SourcePath)),
+            MessageDialog.Show(this, "These files are no longer there:\n\n" + string.Join("\n", missing.Select(i => i.SourcePath)),
                 "Add Games", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }

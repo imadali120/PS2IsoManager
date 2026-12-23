@@ -63,7 +63,16 @@ public partial class App : Application
             message += $"\n\n{ex?.GetType().Name}: {ex?.Message}";
             if (logged != null)
                 message += $"\n\nDetails were saved to:\n{logged}";
-            MessageBox.Show(message, "PS2 ISO Manager", MessageBoxButton.OK, MessageBoxImage.Error);
+            try
+            {
+                Views.MessageDialog.Show(message, "PS2 ISO Manager", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch
+            {
+                // The app's own dialog needs a working UI; if that is what
+                // broke, fall back to the plain Windows one.
+                MessageBox.Show(message, "PS2 ISO Manager", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
         catch
         {
