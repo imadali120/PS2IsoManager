@@ -91,6 +91,9 @@ public partial class VerifyDialog : Window
 
         try
         {
+            // Titles are used to name games that are on the drive but not listed.
+            try { await GameTitleDatabase.EnsureLoadedAsync(); } catch { }
+
             var issues = await Task.Run(() => LibraryVerifier.Scan(_usbPath));
             foreach (var issue in issues.OrderByDescending(i => i.Severity))
             {

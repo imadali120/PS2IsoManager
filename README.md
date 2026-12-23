@@ -58,9 +58,9 @@ No more hunting for ancient, sketchy USBUtil downloads. This is open-source, bui
 ## Installation
 
 ### Option 1: Download Release
-Download the latest `.exe` from the [Releases](../../releases) page.
+Download the latest `PS2IsoManager.exe` from the [Releases](../../releases) page and run it. It is a single file with everything it needs inside; nothing has to be installed.
 
-> Requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) installed.
+**If the app does not open:** it now shows a message instead of failing silently, and saves the details to `%LocalAppData%\PS2IsoManager\crash.log`. Please attach that file when you [open an issue](../../issues).
 
 ### Option 2: Build from Source
 ```bash
@@ -91,7 +91,7 @@ dotnet run --project PS2IsoManager
 
 ### Verify Library
 
-**Tools → Verify Library** compares `ul.cfg` with the files on the drive and lists what it finds. Nothing is changed until you choose **Repair**; repairs that delete files are never ticked for you, and `ul.cfg` is backed up to `ul.cfg.bak` before it is rewritten.
+**Tools → Verify Library** compares `ul.cfg` with the files on the drive and lists what it finds. Game parts that were split somewhere else and copied to the drive by hand are recognised too, and can be added to `ul.cfg` from here so OPL shows them. Nothing is changed until you choose **Repair**; repairs that delete files are never ticked for you, and `ul.cfg` is backed up to `ul.cfg.bak` before it is rewritten.
 
 ## How It Works
 
@@ -189,7 +189,7 @@ dotnet build
 dotnet run --project PS2IsoManager
 
 # Publish single-file exe
-dotnet publish PS2IsoManager/PS2IsoManager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+dotnet publish PS2IsoManager/PS2IsoManager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
 ## Keyboard Shortcuts

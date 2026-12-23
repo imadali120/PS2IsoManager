@@ -52,59 +52,62 @@ public static class IsoSplitterService
         }
 
         var created = new List<string>();
+        var outputs = new FileStream?[chunkCount];
         try
         {
-            // Phase 1: Pre-allocate ALL chunk files before writing any data.
-            // This lets FAT32 find contiguous space for each file and avoids
-            // fragmentation from interleaved allocations.
+            // Phase 1: reserve the space for ALL parts before writing any
+            // data, so each file gets one unbroken run of the drive.
+            //
+            // The files stay open until their data is written. On FAT32,
+            // closing a file that was only sized makes Windows fill it with
+            // zeros first, which used to write every game twice.
             for (int part = 0; part < chunkCount; part++)
             {
                 ct.ThrowIfCancellationRequested();
                 progress?.Report(new TransferProgress(TransferPhase.Allocating, 0, totalSize, part + 1, chunkCount));
 
                 long thisChunkSize = Math.Min(ChunkSize, totalSize - (long)part * ChunkSize);
-                using var prealloc = new FileStream(chunkPaths[part], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                outputs[part] = new FileStream(chunkPaths[part], FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
                 created.Add(chunkPaths[part]);
-                prealloc.SetLength(thisChunkSize);
+                outputs[part]!.SetLength(thisChunkSize);
             }
 
-            // Phase 2: Write data into the pre-allocated files
+            // Phase 2: write the data into the reserved files
             var buffer = new byte[BufferSize];
             long totalBytesRead = 0;
             using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
 
+            for (int part = 0; part < chunkCount; part++)
             {
-                for (int part = 0; part < chunkCount; part++)
+                ct.ThrowIfCancellationRequested();
+
+                long chunkSize = Math.Min(ChunkSize, totalSize - totalBytesRead);
+                var output = outputs[part]!;
+
+                long bytesRemaining = chunkSize;
+                while (bytesRemaining > 0)
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    long chunkSize = Math.Min(ChunkSize, totalSize - totalBytesRead);
+                    int toRead = (int)Math.Min(buffer.Length, bytesRemaining);
+                    int bytesRead = await input.ReadAsync(buffer.AsMemory(0, toRead), ct);
+                    if (bytesRead == 0)
+                        throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
 
-                    using var output = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                    hash?.AppendData(buffer, 0, bytesRead);
+                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
 
-                    long bytesRemaining = chunkSize;
-                    while (bytesRemaining > 0)
-                    {
-                        ct.ThrowIfCancellationRequested();
+                    totalBytesRead += bytesRead;
+                    bytesRemaining -= bytesRead;
 
-                        int toRead = (int)Math.Min(buffer.Length, bytesRemaining);
-                        int bytesRead = await input.ReadAsync(buffer.AsMemory(0, toRead), ct);
-                        if (bytesRead == 0)
-                            throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
-
-                        hash?.AppendData(buffer, 0, bytesRead);
-                        await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-
-                        totalBytesRead += bytesRead;
-                        bytesRemaining -= bytesRead;
-
-                        progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, part + 1, chunkCount));
-                    }
-
-                    // Make sure the data has really left for the drive before
-                    // the game is reported as done.
-                    output.Flush(flushToDisk: true);
+                    progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, part + 1, chunkCount));
                 }
+
+                // Make sure the data has really left for the drive before
+                // the game is reported as done.
+                output.Flush(flushToDisk: true);
+                output.Dispose();
+                outputs[part] = null;
             }
 
             if (input.Length != totalSize || await input.ReadAsync(buffer.AsMemory(0, 1), ct) != 0)
@@ -119,10 +122,25 @@ public static class IsoSplitterService
         {
             // Cancelled or failed: remove the chunks this run created, and
             // only those.
+            foreach (var open in outputs)
+            {
+                if (open == null) continue;
+                Truncate(open);
+                open.Dispose();
+            }
             foreach (string chunkPath in created)
                 TryDelete(chunkPath);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Empties a file that is about to be thrown away, so closing it does not
+    /// first fill the unwritten rest with zeros (minutes on a slow FAT32 stick).
+    /// </summary>
+    private static void Truncate(FileStream stream)
+    {
+        try { stream.SetLength(0); } catch { }
     }
 
     /// <summary>
@@ -166,24 +184,32 @@ public static class IsoSplitterService
                 progress?.Report(new TransferProgress(TransferPhase.Allocating, 0, totalSize, 1, 1));
                 output.SetLength(totalSize);
 
-                for (int part = 0; part < chunkPaths.Count; part++)
+                try
                 {
-                    using var input = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
-                    while (true)
+                    for (int part = 0; part < chunkPaths.Count; part++)
                     {
-                        ct.ThrowIfCancellationRequested();
-                        int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-                        if (bytesRead == 0) break;
+                        using var input = new FileStream(chunkPaths[part], FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous);
+                        while (true)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+                            if (bytesRead == 0) break;
 
-                        hash?.AppendData(buffer, 0, bytesRead);
-                        await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-                        done += bytesRead;
-                        progress?.Report(new TransferProgress(TransferPhase.Writing, done, totalSize, part + 1, chunkPaths.Count));
+                            hash?.AppendData(buffer, 0, bytesRead);
+                            await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                            done += bytesRead;
+                            progress?.Report(new TransferProgress(TransferPhase.Writing, done, totalSize, part + 1, chunkPaths.Count));
+                        }
                     }
-                }
 
-                if (done != totalSize)
-                    throw new IOException("The parts changed size while they were being joined.");
+                    if (done != totalSize)
+                        throw new IOException("The parts changed size while they were being joined.");
+                }
+                catch
+                {
+                    Truncate(output);
+                    throw;
+                }
                 output.Flush(flushToDisk: true);
             }
 
@@ -327,18 +353,26 @@ public static class IsoSplitterService
                 progress?.Report(new TransferProgress(TransferPhase.Allocating, 0, totalSize, 1, 1));
                 output.SetLength(totalSize);
 
-                while (totalBytesRead < totalSize)
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
+                    while (totalBytesRead < totalSize)
+                    {
+                        ct.ThrowIfCancellationRequested();
 
-                    int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
-                    if (bytesRead == 0)
-                        throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
+                        int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
+                        if (bytesRead == 0)
+                            throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
 
-                    hash?.AppendData(buffer, 0, bytesRead);
-                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-                    totalBytesRead += bytesRead;
-                    progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, 1, 1));
+                        hash?.AppendData(buffer, 0, bytesRead);
+                        await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                        totalBytesRead += bytesRead;
+                        progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, 1, 1));
+                    }
+                }
+                catch
+                {
+                    Truncate(output);
+                    throw;
                 }
 
                 output.Flush(flushToDisk: true);

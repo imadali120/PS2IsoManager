@@ -219,6 +219,37 @@ public static class LibraryVerifier
             var stamps = Stamp(files);
             string crc = group.Crc;
             string groupId = group.GameId;
+
+            // Parts that were copied to the drive by hand: complete, and the
+            // disc inside really is this game. They only need an entry.
+            if (group.HasValidSizes && group.Parts.Count <= byte.MaxValue && StartsWithGame(files[0].FullName, groupId))
+            {
+                var entry = new GameEntry
+                {
+                    GameId = groupId.ToUpperInvariant(),
+                    DisplayName = NewNameFor(groupId, entries),
+                    ChunkCount = (byte)group.Parts.Count,
+                    Media = group.Parts.Count > 1 ? MediaType.DVD : Iso9660Reader.DetectMediaType(files[0].FullName)
+                };
+                var owner = group;
+                issues.Add(new LibraryIssue
+                {
+                    Severity = IssueSeverity.Warning,
+                    Title = $"A game is on the drive but not in ul.cfg: {groupId}",
+                    Detail = $"{files.Count} part(s), {FormatSize(group.TotalBytes)}, hold a complete copy of {groupId}, but OPL only shows games that are listed in ul.cfg. This happens when the parts are copied to the drive by hand.",
+                    RepairText = $"Add it to ul.cfg as \"{entry.DisplayName}\" (a backup is kept as ul.cfg.bak)",
+                    Repair = () =>
+                    {
+                        EnsureUnchanged(stamps);
+                        if (files.Any(f => !File.Exists(f.FullName)))
+                            throw new IOException("The files are no longer there. Scan again.");
+                        RenameGroup(usbPath, owner, entry);
+                        UlCfgService.Backup(ulCfgPath);
+                        UlCfgService.AppendEntry(ulCfgPath, entry);
+                    }
+                });
+            }
+
             issues.Add(new LibraryIssue
             {
                 Severity = IssueSeverity.Warning,
@@ -369,6 +400,36 @@ public static class LibraryVerifier
         }
     }
 
+    /// <summary>True when the first part is the start of a disc that boots the given ID.</summary>
+    private static bool StartsWithGame(string firstPart, string gameId)
+    {
+        try
+        {
+            return string.Equals(Iso9660Reader.ExtractGameId(firstPart), gameId, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>A UL name for a game that has none: its title if known, else its ID, never one already taken.</summary>
+    private static string NewNameFor(string gameId, List<GameEntry> entries)
+    {
+        string baseName = GameTitleDatabase.Lookup(gameId) is { Length: > 0 } title
+            ? GameTitleDatabase.Fit(title, Iso9660Reader.MaxUlNameLength)
+            : gameId.ToUpperInvariant();
+        if (baseName.Length == 0) baseName = gameId.ToUpperInvariant();
+
+        string name = baseName;
+        for (int n = 2; entries.Any(e => e.GameId.Equals(gameId, StringComparison.OrdinalIgnoreCase) && e.DisplayName == name); n++)
+        {
+            string suffix = $" ({n})";
+            name = baseName[..Math.Min(baseName.Length, Iso9660Reader.MaxUlNameLength - suffix.Length)].TrimEnd() + suffix;
+        }
+        return name;
+    }
+
     private static List<(string Path, long Length, DateTime Written)> Stamp(IEnumerable<FileInfo> files) =>
         files.Select(f => (f.FullName, f.Length, f.LastWriteTimeUtc)).ToList();
 
@@ -388,11 +449,12 @@ public static class LibraryVerifier
         foreach (var (part, file) in group.Parts)
         {
             string target = Path.Combine(usbPath, IsoSplitterService.ChunkFileName(entry.DisplayName, entry.GameId, part));
-            if (File.Exists(target))
+            if (File.Exists(target) && !string.Equals(target, file.FullName, StringComparison.OrdinalIgnoreCase))
                 throw new IOException($"\"{Path.GetFileName(target)}\" already exists.");
         }
         foreach (var (part, file) in group.Parts)
-            File.Move(file.FullName, Path.Combine(usbPath, IsoSplitterService.ChunkFileName(entry.DisplayName, entry.GameId, part)));
+            if (!string.Equals(file.Name, IsoSplitterService.ChunkFileName(entry.DisplayName, entry.GameId, part), StringComparison.OrdinalIgnoreCase))
+                File.Move(file.FullName, Path.Combine(usbPath, IsoSplitterService.ChunkFileName(entry.DisplayName, entry.GameId, part)));
     }
 
     public static string FormatSize(long bytes)
