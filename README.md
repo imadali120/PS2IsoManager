@@ -54,6 +54,7 @@ No more hunting for ancient, sketchy USBUtil downloads. This is open-source, bui
 - **Search and sort** by name, ID, size, format or media
 - **Convert between UL and ISO** on the drive; the original is only removed once the new copy is written and verified
 - **Verify Library** — finds missing or damaged parts, files that no longer match their `ul.cfg` entry, unlisted leftovers, a damaged `ul.cfg` and artwork OPL cannot show, and repairs what you tick
+- **Check Game Data** — a SHA-256 checksum is saved for every game when it is added. Reading the drive back against it later finds data that has gone bad since, down to a single bit
 - **Rename, delete, switch CD/DVD, open file location** from the detail panel or the right-click menu
 - **Full OPL artwork** — cover, back cover, disc, spine, logo, background and screenshots, saved as PNG under the names OPL expects
 - **Real sizes and free space** in the list and status bar
@@ -100,6 +101,16 @@ dotnet run --project PS2IsoManager
 ### Verify Library
 
 **Tools → Verify Library** compares `ul.cfg` with the files on the drive and lists what it finds. Game parts that were split somewhere else and copied to the drive by hand are recognised too, and can be added to `ul.cfg` from here so OPL shows them. Nothing is changed until you choose **Repair**; repairs that delete files are never ticked for you, and `ul.cfg` is backed up to `ul.cfg.bak` before it is rewritten.
+
+### Check Game Data
+
+Flash drives can lose data over time, and FAT32 has no protection against it. When a game is added, its SHA-256 checksum is saved in `PS2IsoManager.checksums.json` in the root of the drive, a small file OPL ignores.
+
+**Tools → Check Game Data** reads every game in full and compares it with its checksum; **More → Check Game Data** does the same for the selected game. A game that no longer matches is reported as damaged and has to be deleted and added again from your original ISO. Games that were put on the drive without this app get their checksum on the first check, so damage is found from then on.
+
+The checksum is that of the game's ISO data, so it stays valid when a game is renamed or converted between UL and ISO. Converting a game that no longer matches is refused.
+
+No software can guarantee a drive never corrupts a game. What this gives you is certainty that the copy was correct when it was written, and a way to find out later if it no longer is. Always eject the drive in Windows before unplugging it.
 
 ## How It Works
 
@@ -161,6 +172,7 @@ PS2IsoManager/
 │   ├── IsoSplitterService.cs     # Split, copy and join with progress and read-back verification
 │   ├── Iso9660Reader.cs          # ISO9660 → SYSTEM.CNF → Game ID, CD/DVD detection
 │   ├── LibraryScanner.cs         # Reads everything OPL would find on the drive
+│   ├── ChecksumStore.cs          # Per-game SHA-256 checksums on the drive, data check
 │   ├── LibraryVerifier.cs        # Finds and repairs inconsistencies
 │   ├── ArtService.cs             # OPL artwork downloader (PNG)
 │   ├── GameTitleDatabase.cs      # Game names by ID (downloaded once, cached)

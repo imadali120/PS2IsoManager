@@ -110,6 +110,8 @@
                             <Button.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="Verify Library..." Command="{Binding VerifyLibraryCommand}"/>
+                                    <MenuItem Header="Check Game Data..." Command="{Binding CheckAllDataCommand}"
+                                              ToolTip="Read every game in full and compare it with its saved checksum"/>
                                     <Separator/>
                                     <MenuItem Header="Download Missing Covers" Command="{Binding DownloadCoversCommand}"/>
                                     <MenuItem Header="Download All Missing Artwork" Command="{Binding DownloadAllArtCommand}"/>

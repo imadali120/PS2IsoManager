@@ -141,6 +141,7 @@
                             <ContextMenu>
                                 <MenuItem Header="Look Up Name" Command="{Binding LookupNameCommand}"/>
                                 <MenuItem Header="Switch CD / DVD" Command="{Binding ChangeMediaCommand}"/>
+                                <MenuItem Header="Check Game Data" Command="{Binding CheckGameDataCommand}"/>
                                 <MenuItem Header="Open File Location" Command="{Binding OpenLocationCommand}"/>
                                 <Separator/>
                                 <MenuItem Header="Delete..." InputGestureText="Del" Command="{Binding DeleteGameCommand}"/>

@@ -52,6 +52,8 @@ public class MainViewModel : ViewModelBase
         DownloadCoversCommand = new RelayCommand(() => DownloadMissingArt(new[] { ArtType.Cover }), () => !IsBusy && Games.Count > 0);
         DownloadAllArtCommand = new RelayCommand(() => DownloadMissingArt(ArtService.AllTypes), () => !IsBusy && Games.Count > 0);
         VerifyLibraryCommand = new RelayCommand(VerifyLibrary, () => !IsBusy && HasUsbPath);
+        CheckAllDataCommand = new RelayCommand(() => CheckGameData(Games.ToList(), askFirst: true), () => !IsBusy && !IsLoading && Games.Count > 0);
+        CheckGameDataCommand = new RelayCommand(() => { if (SelectedGame != null) CheckGameData(new[] { SelectedGame }, askFirst: false); }, () => CanChangeGame);
         UpdateTitlesCommand = new RelayCommand(UpdateTitles, () => !IsBusy);
         CancelBackgroundCommand = new RelayCommand(() => _backgroundCts?.Cancel(), () => CanCancelBackground);
         SetSortCommand = new RelayCommand(p => SortMode = p as string ?? "Name");
@@ -275,6 +277,8 @@ public class MainViewModel : ViewModelBase
     public ICommand DownloadCoversCommand { get; }
     public ICommand DownloadAllArtCommand { get; }
     public ICommand VerifyLibraryCommand { get; }
+    public ICommand CheckAllDataCommand { get; }
+    public ICommand CheckGameDataCommand { get; }
     public ICommand UpdateTitlesCommand { get; }
     public ICommand CancelBackgroundCommand { get; }
     public ICommand SetSortCommand { get; }
@@ -555,6 +559,8 @@ public class MainViewModel : ViewModelBase
             StatusText = $"Adding {items.Count} game(s)...";
             var chunkCounts = new Dictionary<ImportItem, byte>();
             var isoNames = new Dictionary<ImportItem, string>();
+            var hashes = new Dictionary<ImportItem, byte[]>();
+            void Keep(ImportItem item, byte[] hash) { lock (hashes) hashes[item] = hash; }
 
             outcome = RunBatch(items,
                 title: i => i.TrimmedName,
@@ -566,13 +572,13 @@ public class MainViewModel : ViewModelBase
                     if (item.UseUl)
                     {
                         byte count = await IsoSplitterService.SplitAsync(
-                            item.SourcePath, usb, item.TrimmedName, item.TrimmedId, progress, ct, verify);
+                            item.SourcePath, usb, item.TrimmedName, item.TrimmedId, progress, ct, verify, h => Keep(item, h));
                         lock (chunkCounts) chunkCounts[item] = count;
                     }
                     else
                     {
                         string fileName = await IsoSplitterService.CopyIsoAsync(
-                            item.SourcePath, usb, item.TrimmedName, item.TrimmedId, item.Media, progress, ct, verify);
+                            item.SourcePath, usb, item.TrimmedName, item.TrimmedId, item.Media, progress, ct, verify, h => Keep(item, h));
                         lock (isoNames) isoNames[item] = fileName;
                     }
                 },
@@ -607,6 +613,11 @@ public class MainViewModel : ViewModelBase
                         string fileName = isoNames[item];
                         entry = LibraryScanner.ReadIso(Path.Combine(usb, IsoSplitterService.FolderFor(item.Media), fileName), item.Media);
                     }
+
+                    // Saved under the ID the library will show for it, so a
+                    // later data check finds it.
+                    if (hashes.TryGetValue(item, out var hash))
+                        ChecksumStore.Record(usb, entry.GameId, item.SizeBytes, hash);
 
                     var vm = new GameEntryViewModel(entry);
                     Games.Add(vm);
@@ -745,6 +756,8 @@ public class MainViewModel : ViewModelBase
             }
 
             Games.Remove(game);
+            if (!Games.Any(g => g.GameId.Equals(game.GameId, StringComparison.OrdinalIgnoreCase) && g.SizeBytes == game.SizeBytes))
+                ChecksumStore.Forget(UsbPath, game.GameId, game.SizeBytes);
             SelectedGame = null;
             UpdateStats();
             UpdateDriveInfo();
@@ -951,15 +964,18 @@ public class MainViewModel : ViewModelBase
                 "Convert to ISO", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
+        byte[]? sourceHash = null;
         IsBusy = true;
         BatchOutcome outcome;
         try
         {
             outcome = RunBatch(new[] { game },
                 title: g => g.DisplayName, bytes: _ => size, action: _ => "Joining", verify,
-                work: (_, progress, ct) => IsoSplitterService.JoinAsync(parts, target, progress, ct, verify),
+                work: (_, progress, ct) => IsoSplitterService.JoinAsync(parts, target, progress, ct, verify,
+                    h => { StopIfDamaged(usb, id, size, h); sourceHash = h; }),
                 onDone: _ =>
                 {
+                    if (sourceHash != null) ChecksumStore.RecordIfAbsent(usb, id, size, sourceHash);
                     UlCfgService.DeleteEntry(Path.Combine(usb, "ul.cfg"), id, name);
                     IsoSplitterService.DeleteChunks(usb, name, id, (byte)parts.Length);
                 });
@@ -1029,6 +1045,7 @@ public class MainViewModel : ViewModelBase
             return;
 
         byte chunkCount = 0;
+        byte[]? sourceHash = null;
         var media = game.Media;
 
         IsBusy = true;
@@ -1039,7 +1056,8 @@ public class MainViewModel : ViewModelBase
                 title: _ => name, bytes: _ => size, action: _ => "Splitting", verify,
                 work: async (_, progress, ct) =>
                 {
-                    chunkCount = await IsoSplitterService.SplitAsync(source, usb, name, id, progress, ct, verify);
+                    chunkCount = await IsoSplitterService.SplitAsync(source, usb, name, id, progress, ct, verify,
+                        h => { StopIfDamaged(usb, game.GameId, size, h); sourceHash = h; });
                 },
                 onDone: _ =>
                 {
@@ -1053,6 +1071,8 @@ public class MainViewModel : ViewModelBase
                         try { IsoSplitterService.DeleteChunks(usb, name, id, chunkCount); } catch { }
                         throw;
                     }
+                    if (sourceHash != null) ChecksumStore.RecordIfAbsent(usb, id, size, sourceHash);
+
                     // Remove the ISO only if it is still the file that was converted.
                     var now = new FileInfo(source);
                     if (now.Exists && now.Length == size && now.LastWriteTimeUtc == sourceWritten)
@@ -1233,6 +1253,103 @@ public class MainViewModel : ViewModelBase
         dlg.ShowDialog();
         if (dlg.MadeChanges)
             _ = LoadGamesAsync();
+    }
+
+    /// <summary>
+    /// Called with the checksum of a game that is being converted. Converting
+    /// damaged data would only hide the damage, so it stops here instead.
+    /// </summary>
+    private static void StopIfDamaged(string usb, string gameId, long size, byte[] hash)
+    {
+        if (ChecksumStore.Contradicts(usb, gameId, size, hash))
+            throw new IOException(
+                "The data of this game no longer equals the checksum that was saved for it, so it is damaged. " +
+                "Delete it and add it again from your original ISO.");
+    }
+
+    // ------------------------------------------------------------------
+    // Check game data
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Reads the chosen games in full and compares each with the checksum
+    /// saved for it. Games that have none yet get one.
+    /// </summary>
+    private void CheckGameData(IReadOnlyList<GameEntryViewModel> games, bool askFirst)
+    {
+        if (games.Count == 0) return;
+        string usb = UsbPath;
+        long total = games.Sum(g => g.SizeBytes);
+
+        if (askFirst && MessageBox.Show(
+                $"Read all {games.Count} game(s), {LibraryVerifier.FormatSize(total)}, and compare them with their saved checksums?\n\n" +
+                "This finds data that has gone bad on the drive since a game was added. It changes nothing on the drive " +
+                "except saving a checksum for games that do not have one yet. On a USB 2.0 stick, expect up to a minute per GiB.",
+                "Check Game Data", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        var idCounts = Games.GroupBy(g => g.GameId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        var results = new Dictionary<GameEntryViewModel, DataCheckResult>();
+
+        IsBusy = true;
+        BatchOutcome outcome;
+        try
+        {
+            StatusText = $"Checking {games.Count} game(s)...";
+            outcome = RunBatch(games,
+                title: g => g.DisplayName, bytes: g => g.SizeBytes, action: _ => "Checking", verify: false,
+                work: async (g, progress, ct) =>
+                {
+                    var result = await GameDataChecker.CheckAsync(usb, g.Model, idCounts.GetValueOrDefault(g.GameId, 1) <= 1, progress, ct);
+                    lock (results) results[g] = result;
+                },
+                onDone: _ => { });
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        var damaged = results.Where(r => r.Value.Status == DataCheckStatus.Damaged).ToList();
+        int matched = results.Count(r => r.Value.Status == DataCheckStatus.Match);
+        var recorded = results.Where(r => r.Value.Status == DataCheckStatus.Recorded).ToList();
+        int notSaved = recorded.Count(r => r.Value.Detail != "Checksum saved.");
+
+        static string Label(GameEntryViewModel g) => g.GameId.Length > 0 ? $"{g.DisplayName} ({g.GameId})" : g.DisplayName;
+
+        var text = new System.Text.StringBuilder();
+        text.Append($"Checked {results.Count} of {games.Count} game(s).");
+        if (outcome.Cancelled) text.Append(" The check was cancelled.");
+        text.Append("\n");
+        if (matched > 0)
+            text.Append(matched == 1 ? "\n1 game matches its saved checksum." : $"\n{matched} games match their saved checksums.");
+        if (recorded.Count - notSaved > 0)
+            text.Append(recorded.Count - notSaved == 1
+                ? "\n1 game had no checksum yet. It is saved now, so damage from today on will be found."
+                : $"\n{recorded.Count - notSaved} games had no checksum yet. They are saved now, so damage from today on will be found.");
+        if (notSaved > 0)
+            text.Append($"\n{notSaved} game(s) had no checksum yet, and none could be saved to the drive.");
+        if (damaged.Count > 0)
+        {
+            text.Append($"\n\nDAMAGED ({damaged.Count}):");
+            foreach (var d in damaged) text.Append($"\n• {Label(d.Key)}\n   {d.Value.Detail}");
+            text.Append("\n\nA damaged game has to be deleted and added again from your original ISO. If it keeps happening, the drive is failing.");
+        }
+        if (outcome.Failures.Count > 0)
+        {
+            text.Append($"\n\nCOULD NOT BE READ ({outcome.Failures.Count}):");
+            foreach (var f in outcome.Failures) text.Append($"\n• {f.Title}\n   {f.Error}");
+        }
+
+        var status = new List<string> { $"Checked {results.Count} of {games.Count} game(s)" };
+        if (damaged.Count > 0) status.Add($"{damaged.Count} damaged");
+        if (outcome.Failures.Count > 0) status.Add($"{outcome.Failures.Count} unreadable");
+        if (damaged.Count == 0 && outcome.Failures.Count == 0 && !outcome.Cancelled) status.Add("no damage found");
+        if (outcome.Cancelled) status.Add("cancelled");
+        StatusText = string.Join(" · ", status);
+
+        bool bad = damaged.Count > 0 || outcome.Failures.Count > 0;
+        MessageBox.Show(text.ToString(), "Check Game Data", MessageBoxButton.OK, bad ? MessageBoxImage.Warning : MessageBoxImage.Information);
     }
 
     private static void ShowError(string message)

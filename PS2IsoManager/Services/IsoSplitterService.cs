@@ -24,7 +24,8 @@ public static class IsoSplitterService
         string gameId,
         IProgress<TransferProgress>? progress = null,
         CancellationToken ct = default,
-        bool verify = false)
+        bool verify = false,
+        Action<byte[]>? onHash = null)
     {
         // The source stays open (and closed to writers) from the moment its
         // length is read, so what gets copied and verified is the whole file.
@@ -75,7 +76,7 @@ public static class IsoSplitterService
             // Phase 2: write the data into the reserved files
             var buffer = new byte[BufferSize];
             long totalBytesRead = 0;
-            using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
             for (int part = 0; part < chunkCount; part++)
             {
@@ -94,7 +95,7 @@ public static class IsoSplitterService
                     if (bytesRead == 0)
                         throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
 
-                    hash?.AppendData(buffer, 0, bytesRead);
+                    hash.AppendData(buffer, 0, bytesRead);
                     await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
 
                     totalBytesRead += bytesRead;
@@ -113,8 +114,12 @@ public static class IsoSplitterService
             if (input.Length != totalSize || await input.ReadAsync(buffer.AsMemory(0, 1), ct) != 0)
                 throw new IOException("The ISO file changed while it was being read.");
 
-            if (hash != null)
-                await VerifyAsync(chunkPaths, hash.GetHashAndReset(), totalSize, progress, ct);
+            // The checksum of what was read from the source. A caller that
+            // throws here stops the transfer and has it cleaned up.
+            byte[] digest = hash.GetHashAndReset();
+            onHash?.Invoke(digest);
+            if (verify)
+                await VerifyAsync(chunkPaths, digest, totalSize, progress, ct);
 
             return chunkCount;
         }
@@ -152,7 +157,8 @@ public static class IsoSplitterService
         string targetPath,
         IProgress<TransferProgress>? progress = null,
         CancellationToken ct = default,
-        bool verify = false)
+        bool verify = false,
+        Action<byte[]>? onHash = null)
     {
         if (chunkPaths.Count == 0)
             throw new IOException("The game has no parts to join.");
@@ -176,7 +182,7 @@ public static class IsoSplitterService
         {
             var buffer = new byte[BufferSize];
             long done = 0;
-            using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
             using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
             {
@@ -195,7 +201,7 @@ public static class IsoSplitterService
                             int bytesRead = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct);
                             if (bytesRead == 0) break;
 
-                            hash?.AppendData(buffer, 0, bytesRead);
+                            hash.AppendData(buffer, 0, bytesRead);
                             await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
                             done += bytesRead;
                             progress?.Report(new TransferProgress(TransferPhase.Writing, done, totalSize, part + 1, chunkPaths.Count));
@@ -213,8 +219,10 @@ public static class IsoSplitterService
                 output.Flush(flushToDisk: true);
             }
 
-            if (hash != null)
-                await VerifyAsync(new[] { targetPath }, hash.GetHashAndReset(), totalSize, progress, ct);
+            byte[] digest = hash.GetHashAndReset();
+            onHash?.Invoke(digest);
+            if (verify)
+                await VerifyAsync(new[] { targetPath }, digest, totalSize, progress, ct);
         }
         catch
         {
@@ -226,13 +234,31 @@ public static class IsoSplitterService
 
     /// <summary>
     /// Reads the written files back from the drive and compares their SHA-256
-    /// with what was read from the source. The read bypasses the Windows file
-    /// cache where possible, so it checks what is actually on the drive.
+    /// with what was read from the source.
     /// </summary>
-    private static Task VerifyAsync(
+    private static async Task VerifyAsync(
         IReadOnlyList<string> writtenPaths,
         byte[] expectedHash,
         long totalSize,
+        IProgress<TransferProgress>? progress,
+        CancellationToken ct)
+    {
+        var (hash, bytes) = await HashFilesAsync(writtenPaths, totalSize, TransferPhase.Verifying, progress, ct);
+        if (bytes != totalSize || !hash.AsSpan().SequenceEqual(expectedHash))
+            throw new IOException(
+                "Verification failed: the data on the target drive does not match the source. " +
+                "The drive or its connection may be faulty. Nothing was added.");
+    }
+
+    /// <summary>
+    /// SHA-256 over the given files, read in order as one stream. For a UL
+    /// game that is the checksum of the original ISO. The read bypasses the
+    /// Windows file cache where possible.
+    /// </summary>
+    public static Task<(byte[] Hash, long Bytes)> HashFilesAsync(
+        IReadOnlyList<string> paths,
+        long totalSize,
+        TransferPhase phase,
         IProgress<TransferProgress>? progress,
         CancellationToken ct)
     {
@@ -249,16 +275,16 @@ public static class IsoSplitterService
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long done = 0;
 
-            for (int i = 0; i < writtenPaths.Count; i++)
+            for (int i = 0; i < paths.Count; i++)
             {
                 SafeFileHandle handle;
                 try
                 {
-                    handle = File.OpenHandle(writtenPaths[i], FileMode.Open, FileAccess.Read, FileShare.Read, NoBuffering | FileOptions.SequentialScan);
+                    handle = File.OpenHandle(paths[i], FileMode.Open, FileAccess.Read, FileShare.Read, NoBuffering | FileOptions.SequentialScan);
                 }
-                catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+                catch (Exception ex) when (ex is IOException and not FileNotFoundException and not DirectoryNotFoundException or ArgumentException or NotSupportedException)
                 {
-                    handle = File.OpenHandle(writtenPaths[i], FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
+                    handle = File.OpenHandle(paths[i], FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
                 }
 
                 using (handle)
@@ -273,15 +299,12 @@ public static class IsoSplitterService
                         hash.AppendData(pinned, start, bytesRead);
                         offset += bytesRead;
                         done += bytesRead;
-                        progress?.Report(new TransferProgress(TransferPhase.Verifying, done, totalSize, i + 1, writtenPaths.Count));
+                        progress?.Report(new TransferProgress(phase, done, totalSize, i + 1, paths.Count));
                     }
                 }
             }
 
-            if (done != totalSize || !hash.GetHashAndReset().AsSpan().SequenceEqual(expectedHash))
-                throw new IOException(
-                    "Verification failed: the data on the target drive does not match the source. " +
-                    "The drive or its connection may be faulty. Nothing was added.");
+            return (hash.GetHashAndReset(), done);
         }, ct);
     }
 
@@ -320,7 +343,8 @@ public static class IsoSplitterService
         MediaType mediaType,
         IProgress<TransferProgress>? progress = null,
         CancellationToken ct = default,
-        bool verify = false)
+        bool verify = false,
+        Action<byte[]>? onHash = null)
     {
         string folder = FolderFor(mediaType);
         string targetDir = Path.Combine(usbRoot, folder);
@@ -342,7 +366,7 @@ public static class IsoSplitterService
         {
             var buffer = new byte[BufferSize];
             long totalBytesRead = 0;
-            using var hash = verify ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
             using (var input = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
             using (var output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan | FileOptions.Asynchronous))
@@ -363,7 +387,7 @@ public static class IsoSplitterService
                         if (bytesRead == 0)
                             throw new EndOfStreamException("The ISO file ended unexpectedly while it was being read.");
 
-                        hash?.AppendData(buffer, 0, bytesRead);
+                        hash.AppendData(buffer, 0, bytesRead);
                         await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
                         totalBytesRead += bytesRead;
                         progress?.Report(new TransferProgress(TransferPhase.Writing, totalBytesRead, totalSize, 1, 1));
@@ -378,8 +402,10 @@ public static class IsoSplitterService
                 output.Flush(flushToDisk: true);
             }
 
-            if (hash != null)
-                await VerifyAsync(new[] { targetPath }, hash.GetHashAndReset(), totalSize, progress, ct);
+            byte[] digest = hash.GetHashAndReset();
+            onHash?.Invoke(digest);
+            if (verify)
+                await VerifyAsync(new[] { targetPath }, digest, totalSize, progress, ct);
         }
         catch
         {
