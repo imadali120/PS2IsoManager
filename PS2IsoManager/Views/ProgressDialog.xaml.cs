@@ -51,11 +51,11 @@ public partial class ProgressDialog : Window
     public CancellationToken CancellationToken => _cts.Token;
 
     /// <summary>Total bytes of every item in the run; verified items count twice.</summary>
-    public void SetBatch(int itemCount, long totalWork)
+    public void SetBatch(int itemCount, long totalWork, bool showOverall = false)
     {
         _itemCount = Math.Max(1, itemCount);
         _batchWork = Math.Max(1, totalWork);
-        OverallPanel.Visibility = _itemCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        OverallPanel.Visibility = showOverall || _itemCount > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Starts the next item. Must be called on the UI thread.</summary>

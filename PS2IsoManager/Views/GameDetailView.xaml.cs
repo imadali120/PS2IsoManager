@@ -13,6 +13,9 @@ public partial class GameDetailView : UserControl
         DataContextChanged += OnDataContextChanged;
     }
 
+    internal void SetGameActionsVisible(bool visible) =>
+        GameActions.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (e.OldValue is INotifyPropertyChanged oldVm)

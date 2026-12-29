@@ -17,7 +17,8 @@ public class MainViewModel : ViewModelBase
 {
     private const long SpaceMargin = 4 * 1024 * 1024; // room for ul.cfg and file system overhead
 
-    private readonly AppSettings _settings = AppSettings.Load();
+    private readonly AppSettings _settings;
+    private readonly Func<bool> _otherLibraryBusy;
 
     private string _usbPath = string.Empty;
     private GameEntryViewModel? _selectedGame;
@@ -32,8 +33,15 @@ public class MainViewModel : ViewModelBase
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _backgroundCts;
 
-    public MainViewModel()
+    public MainViewModel() : this(AppSettings.Load(), restoreFolder: true, () => false) { }
+
+    internal MainViewModel CreateSecondaryLibrary() =>
+        new(_settings, restoreFolder: false, () => IsBusy || IsLoading);
+
+    private MainViewModel(AppSettings settings, bool restoreFolder, Func<bool> otherLibraryBusy)
     {
+        _settings = settings;
+        _otherLibraryBusy = otherLibraryBusy;
         Games = new ObservableCollection<GameEntryViewModel>();
         GamesView = CollectionViewSource.GetDefaultView(Games);
         GamesView.Filter = MatchesSearch;
@@ -48,7 +56,8 @@ public class MainViewModel : ViewModelBase
         ConvertGameCommand = new RelayCommand(ConvertGame, () => CanChangeGame);
         ChangeMediaCommand = new RelayCommand(ChangeMedia, () => CanChangeGame);
         OpenLocationCommand = new RelayCommand(OpenLocation, () => SelectedGame != null);
-        DownloadArtCommand = new RelayCommand(DownloadArt, () => !IsBusy && SelectedGame != null);
+        DownloadArtCommand = new RelayCommand(DownloadArt, () => CanChangeGame);
+        UploadCoverCommand = new RelayCommand(UploadCover, () => CanChangeGame && HasUsbPath);
         DownloadCoversCommand = new RelayCommand(() => DownloadMissingArt(new[] { ArtType.Cover }), () => !IsBusy && Games.Count > 0);
         DownloadAllArtCommand = new RelayCommand(() => DownloadMissingArt(ArtService.AllTypes), () => !IsBusy && Games.Count > 0);
         VerifyLibraryCommand = new RelayCommand(VerifyLibrary, () => !IsBusy && HasUsbPath);
@@ -61,7 +70,7 @@ public class MainViewModel : ViewModelBase
         ClearSearchCommand = new RelayCommand(() => SearchText = string.Empty);
 
         // Try to restore last path
-        if (!string.IsNullOrEmpty(_settings.LastPath) && Directory.Exists(_settings.LastPath))
+        if (restoreFolder && !string.IsNullOrEmpty(_settings.LastPath) && Directory.Exists(_settings.LastPath))
         {
             UsbPath = _settings.LastPath;
             _ = LoadGamesAsync();
@@ -83,11 +92,16 @@ public class MainViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref _usbPath, value))
+            {
                 OnPropertyChanged(nameof(HasUsbPath));
+                OnPropertyChanged(nameof(FolderActionLabel));
+                OnPropertyChanged(nameof(LibrarySummary));
+            }
         }
     }
 
     public bool HasUsbPath => !string.IsNullOrEmpty(UsbPath);
+    public string FolderActionLabel => HasUsbPath ? "Close Folder" : "Select Folder…";
 
     public GameEntryViewModel? SelectedGame
     {
@@ -141,7 +155,18 @@ public class MainViewModel : ViewModelBase
     private string? _loadedPath;
 
     /// <summary>Changing the drive is allowed only when the list shows what is on it.</summary>
-    private bool CanChangeGame => !IsBusy && !IsLoading && SelectedGame != null;
+    private bool CanChangeGame => !IsBusy && !IsLoading && !_otherLibraryBusy() && SelectedGame != null;
+
+    internal void SetLibraryRows(string path, IEnumerable<GameEntryViewModel> games)
+    {
+        _loadCts?.Cancel();
+        SelectedGame = null;
+        Games.Clear();
+        UsbPath = path;
+        _loadedPath = path;
+        foreach (var game in games) Games.Add(game);
+        UpdateStats();
+    }
 
     public bool CanCancelBackground => _backgroundCts != null;
 
@@ -238,7 +263,10 @@ public class MainViewModel : ViewModelBase
     public int CdCount => Games.Count(g => g.Media == MediaType.CD);
     public int DvdCount => Games.Count(g => g.Media == MediaType.DVD);
     public string TotalSizeText => LibraryVerifier.FormatSize(_totalBytes);
+    public string LibrarySummary => $"{UsbPath} · {CountText} · {TotalSizeText}";
     public string FreeSpaceText { get => _freeSpaceText; private set => SetProperty(ref _freeSpaceText, value); }
+    private string _storageSummary = string.Empty;
+    public string StorageSummary { get => _storageSummary; private set => SetProperty(ref _storageSummary, value); }
     public string FileSystemText { get => _fileSystemText; private set => SetProperty(ref _fileSystemText, value); }
     public bool HasDriveInfo => !string.IsNullOrEmpty(FreeSpaceText);
 
@@ -258,6 +286,7 @@ public class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(DvdCount));
         OnPropertyChanged(nameof(TotalSizeText));
         OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(LibrarySummary));
     }
 
     private async void UpdateDriveInfo()
@@ -266,13 +295,16 @@ public class MainViewModel : ViewModelBase
         if (string.IsNullOrEmpty(usb))
         {
             FreeSpaceText = FileSystemText = string.Empty;
+            StorageSummary = string.Empty;
         }
         else
         {
-            var (free, fs) = await Task.Run(() => (IsoSplitterService.GetFreeSpace(usb), IsoSplitterService.GetFileSystem(usb)));
+            var (free, fs, storage) = await Task.Run(() => (IsoSplitterService.GetFreeSpace(usb),
+                IsoSplitterService.GetFileSystem(usb), TransferView.FormatStorage(usb)));
             if (usb != UsbPath) return;
             FreeSpaceText = free != null ? $"{LibraryVerifier.FormatSize(free.Value)} free" : string.Empty;
             FileSystemText = fs ?? string.Empty;
+            StorageSummary = storage;
         }
         OnPropertyChanged(nameof(HasDriveInfo));
     }
@@ -291,6 +323,7 @@ public class MainViewModel : ViewModelBase
     public ICommand ChangeMediaCommand { get; }
     public ICommand OpenLocationCommand { get; }
     public ICommand DownloadArtCommand { get; }
+    public ICommand UploadCoverCommand { get; }
     public ICommand DownloadCoversCommand { get; }
     public ICommand DownloadAllArtCommand { get; }
     public ICommand VerifyLibraryCommand { get; }
@@ -324,7 +357,7 @@ public class MainViewModel : ViewModelBase
             view.CustomSort = new GameComparer(SortMode);
     }
 
-    private sealed class GameComparer(string mode) : IComparer
+    internal sealed class GameComparer(string mode) : IComparer
     {
         public int Compare(object? x, object? y)
         {
@@ -348,24 +381,50 @@ public class MainViewModel : ViewModelBase
 
     private void SelectFolder()
     {
+        if (HasUsbPath)
+        {
+            CloseLibraryFolder();
+            return;
+        }
+
         var dlg = new OpenFolderDialog
         {
             Title = "Select USB Drive / OPL Folder"
         };
         if (dlg.ShowDialog() == true)
         {
-            UsbPath = dlg.FolderName;
-            _settings.LastPath = UsbPath;
-            _settings.Save();
-            _ = LoadGamesAsync();
+            _ = OpenLibraryFolderAsync(dlg.FolderName);
         }
+    }
+
+    internal Task OpenLibraryFolderAsync(string path)
+    {
+        UsbPath = path;
+        _settings.LastPath = path;
+        _settings.Save();
+        return LoadGamesAsync();
+    }
+
+    internal void CloseLibraryFolder()
+    {
+        _loadCts?.Cancel();
+        _loadedPath = null;
+        IsLoading = false;
+        SelectedGame = null;
+        Games.Clear();
+        UsbPath = string.Empty;
+        _settings.LastPath = string.Empty;
+        _settings.Save();
+        UpdateStats();
+        UpdateDriveInfo();
+        StatusText = "Folder closed.";
     }
 
     /// <summary>
     /// Reads the library on a background thread, then decodes covers in the
     /// background too, so a large or slow drive never freezes the window.
     /// </summary>
-    private async Task LoadGamesAsync(Func<GameEntryViewModel, bool>? select = null)
+    internal async Task LoadGamesAsync(Func<GameEntryViewModel, bool>? select = null)
     {
         _loadCts?.Cancel();
         var cts = _loadCts = new CancellationTokenSource();
@@ -440,6 +499,9 @@ public class MainViewModel : ViewModelBase
     // ------------------------------------------------------------------
 
     private void AddGame()
+        => _ = PickAndAddGamesAsync();
+
+    internal async Task PickAndAddGamesAsync(string? destination = null, IReadOnlyList<GameEntryViewModel>? existing = null)
     {
         var dlg = new OpenFileDialog
         {
@@ -449,22 +511,23 @@ public class MainViewModel : ViewModelBase
         };
 
         if (dlg.ShowDialog() == true)
-            _ = AddGamesAsync(dlg.FileNames);
+            await AddGamesAsync(dlg.FileNames, destination, existing);
     }
 
     /// <summary>
     /// Reads the given ISOs, shows them in one editable queue, then imports
     /// them all in a single run.
     /// </summary>
-    public async Task AddGamesAsync(IEnumerable<string> paths)
+    public async Task AddGamesAsync(IEnumerable<string> paths, string? destination = null,
+        IReadOnlyList<GameEntryViewModel>? existing = null)
     {
-        if (IsBusy || !HasUsbPath) return;
+        if (IsBusy || IsLoading || (destination == null && !HasUsbPath)) return;
 
         var files = paths.Where(p => p.EndsWith(".iso", StringComparison.OrdinalIgnoreCase))
                          .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (files.Count == 0) return;
 
-        string usb = UsbPath;
+        string usb = destination ?? UsbPath;
         if (!Directory.Exists(usb))
         {
             ShowError($"The target folder is not available:\n{usb}");
@@ -523,7 +586,7 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        context.Existing = Games.ToList();
+        context.Existing = existing?.ToList() ?? Games.ToList();
         context.Verify = VerifyAfterTransfer;
 
         var queue = new ImportQueueDialog(items, context) { Owner = Application.Current.MainWindow };
@@ -534,7 +597,7 @@ public class MainViewModel : ViewModelBase
         }
 
         VerifyAfterTransfer = queue.Verify;
-        RunImport(queue.Items.ToList(), usb, queue.Verify);
+        RunImport(queue.Items.ToList(), usb, queue.Verify, updateMainLibrary: destination == null);
     }
 
     private static ImportItem? Analyze(string file, long maxFileSize, string formatMode, bool lookup)
@@ -565,7 +628,7 @@ public class MainViewModel : ViewModelBase
         };
     }
 
-    private void RunImport(List<ImportItem> items, string usb, bool verify)
+    private void RunImport(List<ImportItem> items, string usb, bool verify, bool updateMainLibrary)
     {
         var added = new List<GameEntryViewModel>();
         bool checksums = SaveChecksums;
@@ -637,9 +700,12 @@ public class MainViewModel : ViewModelBase
                     if (checksums && hashes.TryGetValue(item, out var hash))
                         ChecksumStore.Record(usb, entry.GameId, item.SizeBytes, hash);
 
-                    var vm = new GameEntryViewModel(entry);
-                    Games.Add(vm);
-                    added.Add(vm);
+                    if (updateMainLibrary)
+                    {
+                        var vm = new GameEntryViewModel(entry);
+                        Games.Add(vm);
+                        added.Add(vm);
+                    }
                 });
         }
         finally
@@ -804,7 +870,8 @@ public class MainViewModel : ViewModelBase
         newName = newName.Trim();
         if (game.IsDirectIso)
             newName = IsoSplitterService.SanitizeFileNamePart(newName);
-        if (newName == game.DisplayName) return;
+        if (newName == game.DisplayName && (!game.IsDirectIso ||
+            IsoSplitterService.BuildIsoFileName(game.GameId, newName) == game.IsoFileName)) return;
 
         try
         {
@@ -878,6 +945,12 @@ public class MainViewModel : ViewModelBase
         string? title = GameTitleDatabase.Lookup(game.GameId);
         if (title == null)
         {
+            if (SelectedGame == game && game.IsDirectIso &&
+                IsoSplitterService.BuildIsoFileName(game.GameId, game.DisplayName) != game.IsoFileName)
+            {
+                RenameGame(GameTitleDatabase.Fit(game.DisplayName, Iso9660Reader.MaxIsoNameLength));
+                return;
+            }
             StatusText = GameTitleDatabase.IsLoaded
                 ? $"No name found for {game.GameId}."
                 : "The list of game names could not be downloaded.";
@@ -1181,6 +1254,28 @@ public class MainViewModel : ViewModelBase
     // ------------------------------------------------------------------
     // Artwork
     // ------------------------------------------------------------------
+
+    private void UploadCover()
+    {
+        var game = SelectedGame;
+        if (game == null || !HasUsbPath) return;
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select Cover Art",
+            Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|All files|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            ArtService.SaveCustomCover(dialog.FileName, game.GameId, UsbPath);
+            game.LoadCover(UsbPath);
+            game.RefreshArt(UsbPath);
+            StatusText = $"Custom cover saved for {game.DisplayName}.";
+        }
+        catch (Exception ex) { ShowError($"Could not save the cover art:\n{ex.Message}"); }
+    }
 
     private void DownloadArt()
     {

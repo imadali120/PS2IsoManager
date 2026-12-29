@@ -192,6 +192,17 @@ public static class ArtService
         File.WriteAllBytes(Path.ChangeExtension(path, ".png"), png);
     }
 
+    public static string SaveCustomCover(string sourcePath, string gameId, string usbPath)
+    {
+        if (string.IsNullOrWhiteSpace(gameId)) throw new ArgumentException("The game has no ID.", nameof(gameId));
+        if (!File.Exists(sourcePath)) throw new FileNotFoundException("The selected image was not found.", sourcePath);
+        string artDir = Path.Combine(usbPath, "ART");
+        Directory.CreateDirectory(artDir);
+        string destination = Path.Combine(artDir, $"{gameId.ToUpperInvariant()}_COV.png");
+        File.WriteAllBytes(destination, ToPng(File.ReadAllBytes(sourcePath), CoverWidth, CoverHeight));
+        return destination;
+    }
+
     /// <summary>Decodes any image and re-encodes it as PNG, scaled down to fit the given box.</summary>
     private static byte[] ToPng(byte[] image, int maxWidth, int maxHeight)
     {

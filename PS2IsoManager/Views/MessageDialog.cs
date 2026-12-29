@@ -17,7 +17,7 @@ public sealed class MessageDialog : Window
     /// <summary>The text shown in the dialog.</summary>
     public string Message { get; }
 
-    private MessageDialog(string message, string title, MessageBoxButton buttons, MessageBoxImage icon)
+    private MessageDialog(string message, string title, MessageBoxButton buttons, MessageBoxImage icon, bool defaultToDecline)
     {
         Message = message;
         Title = title;
@@ -102,9 +102,10 @@ public sealed class MessageDialog : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(16, 10, 16, 16)
         };
+        Button? declineButton = null;
         if (question)
         {
-            var declineButton = new Button
+            declineButton = new Button
             {
                 Content = buttons == MessageBoxButton.YesNo ? "No" : "Cancel",
                 MinWidth = 84,
@@ -145,14 +146,18 @@ public sealed class MessageDialog : Window
 
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter) { e.Handled = true; Choose(accept); }
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                Choose(declineButton?.IsKeyboardFocused == true ? decline : accept);
+            }
             else if (e.Key == Key.Escape) { e.Handled = true; Choose(decline); }
             else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 try { Clipboard.SetText($"{title}\n\n{message}"); } catch { }
             }
         };
-        Loaded += (_, _) => acceptButton.Focus();
+        Loaded += (_, _) => (defaultToDecline ? declineButton ?? acceptButton : acceptButton).Focus();
     }
 
     /// <summary>Closes the dialog with the given answer.</summary>
@@ -169,9 +174,10 @@ public sealed class MessageDialog : Window
     }
 
     public static MessageBoxResult Show(Window? owner, string message, string title,
-        MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage icon = MessageBoxImage.None)
+        MessageBoxButton buttons = MessageBoxButton.OK, MessageBoxImage icon = MessageBoxImage.None,
+        bool defaultToDecline = false)
     {
-        var dialog = new MessageDialog(message, title, buttons, icon);
+        var dialog = new MessageDialog(message, title, buttons, icon, defaultToDecline);
 
         // Sit on top of whichever window the user is in.
         owner ??= Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible)

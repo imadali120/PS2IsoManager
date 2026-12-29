@@ -1,13 +1,38 @@
 <UserControl x:Class="PS2IsoManager.Views.GameListView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:converters="clr-namespace:PS2IsoManager.Converters">
+             xmlns:converters="clr-namespace:PS2IsoManager.Converters"
+             xmlns:views="clr-namespace:PS2IsoManager.Views">
 
     <UserControl.Resources>
-        <converters:MediaTypeToStringConverter x:Key="MediaTypeConverter"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="LibraryListStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
         <converters:BoolToVisibilityConverter x:Key="BoolVisConverter"/>
+        </ResourceDictionary>
     </UserControl.Resources>
 
+    <DockPanel>
+        <WrapPanel x:Name="CheckedActions" DockPanel.Dock="Bottom" Margin="8,4,8,4" IsEnabled="False">
+            <Button Content="Delete…" Click="DeleteChecked_Click" Margin="0,0,6,0"/>
+            <Button x:Name="CopyCheckedButton" Content="Copy →" Click="CopyChecked_Click" Margin="0,0,6,0"/>
+            <Button x:Name="MoveCheckedButton" Content="Move →" Click="MoveChecked_Click"/>
+        </WrapPanel>
+        <StackPanel DockPanel.Dock="Top" Margin="8,8,8,4">
+            <WrapPanel>
+                <Button Content="{Binding FolderActionLabel}" Command="{Binding SelectFolderCommand}" Margin="0,0,6,4"/>
+                <WrapPanel Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}}">
+                    <Button Content="Add Games" Command="{Binding AddGameCommand}" Margin="0,0,6,4"/>
+                    <Button Content="Refresh" Command="{Binding RefreshCommand}" Margin="0,0,6,4"/>
+                </WrapPanel>
+            </WrapPanel>
+            <TextBlock Text="{Binding UsbPath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding UsbPath}"
+                       Foreground="{DynamicResource TextBrush}"
+                       Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}}"/>
+            <TextBlock Text="{Binding StorageSummary}" Foreground="{DynamicResource TextDimBrush}"
+                       Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}}"/>
+        </StackPanel>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -23,22 +48,8 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <Grid>
-                    <TextBox x:Name="SearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             Background="{DynamicResource BackgroundBrush}" Padding="28,6,26,6"
-                             PreviewKeyDown="SearchBox_PreviewKeyDown"/>
-                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="9,0,0,0"
-                               VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"
-                               Foreground="{DynamicResource TextVeryDimBrush}"/>
-                    <TextBlock Text="Search by name or ID  (Ctrl+F)" Margin="30,0,0,0" FontSize="13"
-                               VerticalAlignment="Center" IsHitTestVisible="False"
-                               Foreground="{DynamicResource TextVeryDimBrush}"
-                               Visibility="{Binding HasSearchText, Converter={StaticResource BoolVisConverter}, ConverterParameter=Invert}"/>
-                    <Button Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10"
-                            Style="{DynamicResource LinkButton}" HorizontalAlignment="Right" Margin="0,0,6,0"
-                            Command="{Binding ClearSearchCommand}" ToolTip="Clear search"
-                            Visibility="{Binding HasSearchText, Converter={StaticResource BoolVisConverter}}"/>
-                </Grid>
+                <views:LibrarySearchBox x:Name="SearchBox" Text="{Binding SearchText}"
+                                        PreviewKeyDown="SearchBox_PreviewKeyDown"/>
 
                 <Button Grid.Column="1" Content="{Binding SortLabel}" Margin="6,0,0,0" Padding="12,6"
                         Style="{DynamicResource QuietButton}" Click="SortButton_Click">
@@ -55,7 +66,7 @@
             </Grid>
         </Border>
 
-        <ListBox x:Name="GamesList" Grid.Row="1" ItemsSource="{Binding GamesView}"
+        <ListBox x:Name="GamesList" Grid.Row="1" ItemsSource="{Binding GamesView}" Style="{StaticResource LibraryGameList}" ItemTemplate="{StaticResource LibraryGameRow}"
                  SelectedItem="{Binding SelectedGame}" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  VirtualizingPanel.IsVirtualizing="True"
@@ -63,7 +74,7 @@
             <ListBox.ContextMenu>
                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                     <MenuItem Header="Rename..." InputGestureText="F2" Command="{Binding RenameGameCommand}"/>
-                    <MenuItem Header="Look Up Name" Command="{Binding LookupNameCommand}"/>
+                    <MenuItem Header="Fix Name from Game ID…" Command="{Binding LookupNameCommand}"/>
                     <MenuItem Header="Download Artwork" Command="{Binding DownloadArtCommand}"/>
                     <Separator/>
                     <MenuItem Header="{Binding ConvertText}" Command="{Binding ConvertGameCommand}"/>
@@ -73,61 +84,6 @@
                     <MenuItem Header="Delete..." InputGestureText="Del" Command="{Binding DeleteGameCommand}"/>
                 </ContextMenu>
             </ListBox.ContextMenu>
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="72"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Cover art thumbnail -->
-                        <Border Grid.Column="0" Width="40" Height="52" CornerRadius="3"
-                                Background="{DynamicResource AccentBrush}" Margin="0,0,10,0" ClipToBounds="True">
-                            <Grid>
-                                <!-- Placeholder icon when no cover -->
-                                <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets"
-                                           FontSize="18" Foreground="{DynamicResource AccentDimBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <Image Source="{Binding CoverImage}" Stretch="UniformToFill"
-                                       RenderOptions.BitmapScalingMode="HighQuality">
-                                    <Image.Clip>
-                                        <RectangleGeometry Rect="0,0,40,52" RadiusX="3" RadiusY="3"/>
-                                    </Image.Clip>
-                                </Image>
-                            </Grid>
-                        </Border>
-
-                        <!-- Media type badge -->
-                        <Border Grid.Column="1" Background="{DynamicResource AccentBrush}" CornerRadius="3"
-                                Padding="6,2" Margin="0,0,10,0" VerticalAlignment="Center" MinWidth="36">
-                            <TextBlock Text="{Binding Media, Converter={StaticResource MediaTypeConverter}}"
-                                       FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource AccentTextBrush}"/>
-                        </Border>
-
-                        <!-- Game name + ID -->
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="Medium"
-                                       TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding GameIdText}" FontSize="11" Foreground="{DynamicResource TextDimBrush}"
-                                       Margin="0,2,0,0"/>
-                        </StackPanel>
-
-                        <!-- Format -->
-                        <TextBlock Grid.Column="3" Text="{Binding FormatText}" VerticalAlignment="Center" Margin="10,0"
-                                   Foreground="{DynamicResource TextDimBrush}" FontSize="12"/>
-
-                        <!-- Size on the drive -->
-                        <TextBlock Grid.Column="4" Text="{Binding SizeText}" VerticalAlignment="Center"
-                                   HorizontalAlignment="Right" FontSize="12" Margin="0,0,4,0"
-                                   Foreground="{DynamicResource TextVeryDimBrush}"/>
-                    </Grid>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
         </ListBox>
 
         <!-- Empty states -->
@@ -138,6 +94,12 @@
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding Items.Count, ElementName=GamesList}" Value="0">
                             <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding HasUsbPath}" Value="False">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsLoading}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -150,12 +112,6 @@
                     <Style TargetType="TextBlock">
                         <Setter Property="Text" Value="No games here yet.&#x0a;Drop ISO files on this window, or press Add Games."/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding HasUsbPath}" Value="False">
-                                <Setter Property="Text" Value="Press Select Folder and choose your USB drive."/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsLoading}" Value="True">
-                                <Setter Property="Text" Value="Reading the drive..."/>
-                            </DataTrigger>
                             <DataTrigger Binding="{Binding HasSearchText}" Value="True">
                                 <Setter Property="Text" Value="No games match the search."/>
                             </DataTrigger>
@@ -164,5 +120,8 @@
                 </TextBlock.Style>
             </TextBlock>
         </StackPanel>
+        <views:RemovableDrivePicker x:Name="DrivePicker" Grid.Row="1"
+            Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}, ConverterParameter=Invert}"/>
     </Grid>
+    </DockPanel>
 </UserControl>
