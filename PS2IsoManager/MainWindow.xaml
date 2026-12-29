@@ -43,9 +43,7 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="40"/>
-                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
-                <RowDefinition Height="28"/>
             </Grid.RowDefinitions>
 
             <!-- Custom Title Bar -->
@@ -70,27 +68,34 @@
                 </Grid>
             </Border>
 
-            <!-- Toolbar -->
-            <Border Grid.Row="1" Background="{DynamicResource PanelBrush}" Padding="8,6"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+            <!-- Main Content -->
+            <Grid x:Name="LibraryView" Grid.Row="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto" MinHeight="28"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="280"/>
+                    <ColumnDefinition Width="3"/>
+                    <ColumnDefinition Width="*" MinWidth="300"/>
+                    <ColumnDefinition Width="3"/>
+                    <ColumnDefinition Width="*" MinWidth="260" MaxWidth="380"/>
+                </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="Select Folder" Command="{Binding SelectFolderCommand}"
-                                Margin="0,0,6,0" ToolTip="Select the USB drive or OPL folder"/>
-                        <Button Content="Add Games" Command="{Binding AddGameCommand}"
-                                Margin="0,0,6,0" ToolTip="Add one or more PS2 ISOs (Ctrl+A). You can also drop ISO files on the window."/>
-                        <Button Content="Refresh" Command="{Binding RefreshCommand}"
-                                Margin="0,0,6,0" ToolTip="Read the drive again (F5)"/>
+                <views:GameListView x:Name="GameList" Grid.Column="0" DataContext="{Binding}"/>
 
-                        <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="6,2"/>
+                <GridSplitter Grid.Column="1" Width="3" Background="{DynamicResource BorderBrush}"
+                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 
+                <views:TransferView x:Name="TransferLibrary" Grid.Column="2"/>
+                <GridSplitter Grid.Column="3" Width="3" Background="{DynamicResource BorderBrush}"
+                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                <DockPanel Grid.Column="4">
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" Padding="8,6"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                        <WrapPanel>
                         <!-- Format for new games -->
-                        <Button Content="{Binding FormatLabel}" Margin="6,0,6,0"
+                        <Button Content="{Binding FormatLabel}" Margin="0,0,6,0"
                                 Style="{DynamicResource QuietButton}" Click="MenuButton_Click"
                                 ToolTip="How new games are stored on the drive">
                             <Button.ContextMenu>
@@ -139,90 +144,40 @@
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>
-                    </StackPanel>
-
-                    <Border Grid.Column="1" Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="10,4"
-                            Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right"
-                            ToolTip="{Binding UsbPath}"
-                            Visibility="{Binding HasUsbPath, Converter={StaticResource BoolVisConverter}}">
-                        <TextBlock Text="{Binding UsbPath}" Foreground="{DynamicResource AccentTextBrush}" FontSize="12"
-                                   FontFamily="Consolas" TextTrimming="CharacterEllipsis"/>
+                        </WrapPanel>
                     </Border>
-                </Grid>
-            </Border>
-
-            <!-- Main Content -->
-            <Grid Grid.Row="2">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*" MinWidth="300"/>
-                    <ColumnDefinition Width="3"/>
-                    <ColumnDefinition Width="*" MinWidth="260" MaxWidth="380"/>
-                </Grid.ColumnDefinitions>
-
-                <views:GameListView x:Name="GameList" Grid.Column="0" DataContext="{Binding}"/>
-
-                <GridSplitter Grid.Column="1" Width="3" Background="{DynamicResource BorderBrush}"
-                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-
-                <views:GameDetailView Grid.Column="2" DataContext="{Binding}"/>
+                    <views:GameDetailView x:Name="GameDetails" DataContext="{Binding}"/>
+                </DockPanel>
+                <Border Grid.Row="1" Grid.ColumnSpan="5" Background="{DynamicResource PanelBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"/>
+                <TextBlock Grid.Row="1" Grid.Column="0" Margin="8,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextDimBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="{Binding LibrarySummary}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasUsbPath}" Value="False">
+                                    <Setter Property="Text" Value="No folder open"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Grid.Row="1" Grid.Column="2" Margin="8,0" VerticalAlignment="Center"
+                           Text="{Binding FooterSummary, ElementName=TransferLibrary}"
+                           Foreground="{DynamicResource TextDimBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                <DockPanel Grid.Row="1" Grid.Column="4" Margin="8,4">
+                    <Button x:Name="SecondaryCancel" DockPanel.Dock="Right" Content="Cancel"
+                            Style="{DynamicResource LinkButton}" Margin="8,0,0,0"
+                            Command="{Binding CancelBackgroundCommand}"
+                            Visibility="{Binding CanCancelBackground, Converter={StaticResource BoolVisConverter}, FallbackValue=Collapsed}"/>
+                    <Button DockPanel.Dock="Right" Content="Cancel" Style="{DynamicResource LinkButton}" Margin="8,0,0,0"
+                            Command="{Binding CancelBackgroundCommand}"
+                            Visibility="{Binding CanCancelBackground, Converter={StaticResource BoolVisConverter}}"/>
+                    <TextBlock Text="{Binding StatusText}" ToolTip="{Binding StatusText}" VerticalAlignment="Center"
+                               FontSize="12" Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap"/>
+                </DockPanel>
             </Grid>
-
-            <!-- Status Bar -->
-            <Border Grid.Row="3" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,8,8"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
-                <Grid Margin="12,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center"
-                                   FontSize="12" Foreground="{DynamicResource TextDimBrush}"
-                                   TextTrimming="CharacterEllipsis"/>
-                        <Button Content="Cancel" Style="{DynamicResource LinkButton}" Margin="8,0,0,0"
-                                Command="{Binding CancelBackgroundCommand}"
-                                Visibility="{Binding CanCancelBackground, Converter={StaticResource BoolVisConverter}}"/>
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                        <TextBlock FontSize="11" Foreground="{DynamicResource TextVeryDimBrush}" VerticalAlignment="Center"
-                                   Text="{Binding CountText}" FontWeight="SemiBold" Margin="0,0,8,0"/>
-
-                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0">
-                            <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}">
-                                <Run Text="DVD "/>
-                                <Run Text="{Binding DvdCount, Mode=OneWay}" FontWeight="SemiBold"/>
-                            </TextBlock>
-                        </Border>
-
-                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0">
-                            <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}">
-                                <Run Text="CD "/>
-                                <Run Text="{Binding CdCount, Mode=OneWay}" FontWeight="SemiBold"/>
-                            </TextBlock>
-                        </Border>
-
-                        <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="4,4"/>
-
-                        <!-- Space used by the games -->
-                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="6,2" Margin="4,0"
-                                ToolTip="Space used by the games on this drive">
-                            <TextBlock FontSize="11" Foreground="{DynamicResource AccentTextBrush}"
-                                       Text="{Binding TotalSizeText}" FontWeight="SemiBold"/>
-                        </Border>
-
-                        <!-- Free space and file system -->
-                        <StackPanel Orientation="Horizontal"
-                                    Visibility="{Binding HasDriveInfo, Converter={StaticResource BoolVisConverter}}">
-                            <TextBlock FontSize="11" Foreground="{DynamicResource TextDimBrush}" VerticalAlignment="Center"
-                                       Text="{Binding FreeSpaceText}" Margin="8,0,0,0"/>
-                            <TextBlock FontSize="11" Foreground="{DynamicResource TextVeryDimBrush}" VerticalAlignment="Center"
-                                       Text="{Binding FileSystemText}" Margin="8,0,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-            </Border>
         </Grid>
     </Border>
 </Window>

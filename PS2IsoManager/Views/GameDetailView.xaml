@@ -131,7 +131,9 @@
                 </ItemsControl>
 
                 <!-- Action buttons -->
-                <WrapPanel HorizontalAlignment="Center" Margin="0,14,0,0">
+                <WrapPanel x:Name="GameActions" HorizontalAlignment="Center" Margin="0,14,0,0">
+                    <Button Content="Upload Cover" Command="{Binding UploadCoverCommand}" Margin="3" Padding="12,8"
+                            ToolTip="Choose an image and save it as this game's OPL cover"/>
                     <Button Content="Artwork" Command="{Binding DownloadArtCommand}" Margin="3" Padding="12,8"
                             ToolTip="Download the cover, disc, background and screenshots for this game"/>
                     <Button Content="Rename" Command="{Binding RenameGameCommand}" Margin="3" Padding="12,8" ToolTip="F2"/>
@@ -139,7 +141,7 @@
                     <Button Content="More" Margin="3" Padding="12,8" Style="{DynamicResource QuietButton}" Click="MoreButton_Click">
                         <Button.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="Look Up Name" Command="{Binding LookupNameCommand}"/>
+                                <MenuItem Header="Fix Name from Game ID…" Command="{Binding LookupNameCommand}"/>
                                 <MenuItem Header="Switch CD / DVD" Command="{Binding ChangeMediaCommand}"/>
                                 <MenuItem Header="Check Game Data" Command="{Binding CheckGameDataCommand}"/>
                                 <MenuItem Header="Open File Location" Command="{Binding OpenLocationCommand}"/>

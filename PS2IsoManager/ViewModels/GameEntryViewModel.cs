@@ -14,6 +14,7 @@ public class GameEntryViewModel : ViewModelBase
     private string? _coverPath;
     private BitmapImage? _coverImage;
     private IReadOnlyList<ArtStatus> _art = Array.Empty<ArtStatus>();
+    private bool _moveSelected;
 
     public GameEntryViewModel(GameEntry model)
     {
@@ -21,6 +22,8 @@ public class GameEntryViewModel : ViewModelBase
     }
 
     public GameEntry Model => _model;
+
+    public bool MoveSelected { get => _moveSelected; set => SetProperty(ref _moveSelected, value); }
 
     public string DisplayName
     {

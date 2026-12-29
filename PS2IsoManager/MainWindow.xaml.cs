@@ -11,6 +11,47 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (DataContext is MainViewModel primary)
+        {
+            TransferLibrary.ConfigureSecondaryLibrary(primary);
+            SecondaryCancel.DataContext = TransferLibrary.SecondaryLibrary;
+        }
+        TransferLibrary.DrivesChanged += GameList.RemovableDrives.SetDrives;
+        GameList.RemovableDrives.OpenRequested += async (_, path) =>
+        {
+            if (DataContext is MainViewModel { IsBusy: false, IsLoading: false, HasUsbPath: false } library)
+                await library.OpenLibraryFolderAsync(path);
+        };
+        GameList.RemovableDrives.ScanRequested += (_, _) => TransferLibrary.RefreshPanes(this, EventArgs.Empty);
+        GameList.RemovableDrives.FormatRequested += (_, path) => TransferLibrary.FormatRemovable(this, path);
+        TransferLibrary.MainCheckedActionsChanged += GameList.UpdateCheckedActions;
+        GameList.CheckedGamesChanged += (_, _) => TransferLibrary.UpdateCopyButtons();
+        GameList.DeleteCheckedRequested += async (_, _) => await TransferLibrary.DeleteChecked(fromMain: true);
+        GameList.CopyCheckedRequested += async (_, _) => await TransferLibrary.Transfer(intoMainLibrary: false, move: false);
+        GameList.MoveCheckedRequested += async (_, _) => await TransferLibrary.Transfer(intoMainLibrary: false, move: true);
+        Closing += (_, e) => e.Cancel |= TransferLibrary.IsBusy || TransferLibrary.SecondaryLibrary?.IsBusy == true;
+        GameList.GameSelectionChanged += (_, _) =>
+        {
+            if (DataContext is MainViewModel { SelectedGame: not null })
+            {
+                TransferLibrary.ClearSelection();
+                ShowMainGameDetails();
+            }
+        };
+        TransferLibrary.GameSelectionChanged += (_, _) =>
+        {
+            if (TransferLibrary.SelectedGame != null && TransferLibrary.SecondaryLibrary is { } secondary)
+            {
+                if (DataContext is MainViewModel library) library.SelectedGame = null;
+                GameDetails.DataContext = secondary;
+            }
+            else ShowMainGameDetails();
+        };
+    }
+
+    private void ShowMainGameDetails()
+    {
+        GameDetails.DataContext = DataContext;
     }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
